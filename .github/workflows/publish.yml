@@ -194,6 +194,7 @@ jobs:
         run: |
           printf '%s' "$NOTES_BODY" > "$RUNNER_TEMP/release-notes.md"
           gh release create "v$VERSION_NAME" dist/app-release.apk \
+            --repo "$GITHUB_REPOSITORY" \
             --title "KineTimer $VERSION_NAME" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             --target "$GITHUB_SHA"

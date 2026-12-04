@@ -175,20 +175,22 @@ jobs:
       - name: Install Android SDK packages
         shell: bash
         run: |
-          sdkmanager_path="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          if [[ -z "$sdkmanager_path" ]]; then
-            echo "::error::Android SDK command-line tools (sdkmanager) were not found."
-            exit 1
+          if [[ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]] || [[ ! -d "$ANDROID_HOME/platforms/android-35" ]]; then
+            sdkmanager_path="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager -print -quit)"
+            if [[ -z "$sdkmanager_path" ]]; then
+              echo "::error::Android SDK command-line tools (sdkmanager) were not found."
+              exit 1
+            fi
+            mkdir -p "$ANDROID_HOME/licenses"
+            printf '%s\n' \
+              'd56f5187479451eabf01fb78af6dfcb014c225e2' \
+              '24333f8a63b6825ea9c5514f83c2829b004d1fee' \
+              > "$ANDROID_HOME/licenses/android-sdk-license"
+            "$sdkmanager_path" --install \
+              "platform-tools" \
+              "platforms;android-35" \
+              "build-tools;35.0.0"
           fi
-          mkdir -p "$ANDROID_HOME/licenses"
-          printf '%s\n' \
-            'd56f5187479451eabf01fb78af6dfcb014c225e2' \
-            '24333f8a63b6825ea9c5514f83c2829b004d1fee' \
-            > "$ANDROID_HOME/licenses/android-sdk-license"
-          "$sdkmanager_path" --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
@@ -205,7 +207,7 @@ jobs:
           : "${RELEASE_KEY_ALIAS:?Set the RELEASE_KEY_ALIAS repository secret}"
           : "${RELEASE_KEYSTORE_PASSWORD:?Set the RELEASE_KEYSTORE_PASSWORD repository secret}"
           : "${RELEASE_KEY_PASSWORD:?Set the RELEASE_KEY_PASSWORD repository secret}"
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release-key.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d -i > "$RUNNER_TEMP/release-key.jks"
           chmod 600 "$RUNNER_TEMP/release-key.jks"
           echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release-key.jks" >> "$GITHUB_ENV"
 

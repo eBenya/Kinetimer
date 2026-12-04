@@ -25,20 +25,22 @@ jobs:
       - name: Install Android SDK packages
         shell: bash
         run: |
-          sdkmanager_path="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager -print -quit)"
-          if [[ -z "$sdkmanager_path" ]]; then
-            echo "::error::Android SDK command-line tools (sdkmanager) were not found."
-            exit 1
+          if [[ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]] || [[ ! -d "$ANDROID_HOME/platforms/android-35" ]]; then
+            sdkmanager_path="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager -print -quit)"
+            if [[ -z "$sdkmanager_path" ]]; then
+              echo "::error::Android SDK command-line tools (sdkmanager) were not found."
+              exit 1
+            fi
+            mkdir -p "$ANDROID_HOME/licenses"
+            printf '%s\n' \
+              'd56f5187479451eabf01fb78af6dfcb014c225e2' \
+              '24333f8a63b6825ea9c5514f83c2829b004d1fee' \
+              > "$ANDROID_HOME/licenses/android-sdk-license"
+            "$sdkmanager_path" --install \
+              "platform-tools" \
+              "platforms;android-35" \
+              "build-tools;35.0.0"
           fi
-          mkdir -p "$ANDROID_HOME/licenses"
-          printf '%s\n' \
-            'd56f5187479451eabf01fb78af6dfcb014c225e2' \
-            '24333f8a63b6825ea9c5514f83c2829b004d1fee' \
-            > "$ANDROID_HOME/licenses/android-sdk-license"
-          "$sdkmanager_path" --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5

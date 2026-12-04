@@ -3,13 +3,18 @@ name: Publish
 on:
   workflow_dispatch:
     inputs:
-      versionName:
-        description: Android version name, for example 1.2.0
+      releaseType:
+        description: Тип обновления версии (patch: 1.0.X, minor: 1.X.0, major: X.0.0)
         required: true
-        type: string
-      versionCode:
-        description: Android version code; must be greater than the previous release
-        required: true
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+      customVersionName:
+        description: Необязательно — свой versionName (переопределяет выбор выше, например 2.0.0-beta1)
+        required: false
         type: string
 
 permissions:
@@ -73,40 +78,89 @@ jobs:
         with:
           ref: ${{ steps.gate.outputs.sha }}
 
-      - name: Validate version inputs
-        shell: bash
-        env:
-          VERSION_NAME: ${{ inputs.versionName }}
-          VERSION_CODE: ${{ inputs.versionCode }}
-        run: |
-          if [[ ! "$VERSION_NAME" =~ ^[0-9]+([.][0-9]+)*(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::versionName must be a dot-separated numeric version, optionally with a suffix."
-            exit 1
-          fi
-          if [[ ! "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] ||
-            (( ${#VERSION_CODE} > 10 )) ||
-            (( VERSION_CODE > 2100000000 )); then
-            echo "::error::versionCode must be a positive integer no greater than 2100000000."
-            exit 1
-          fi
-
-      - name: Validate release tag and version code; generate release notes
+      - name: Calculate next versionName and versionCode
         id: release-notes
         uses: actions/github-script@v8
         env:
-          VERSION_NAME: ${{ inputs.versionName }}
-          VERSION_CODE: ${{ inputs.versionCode }}
+          RELEASE_TYPE: ${{ inputs.releaseType }}
+          CUSTOM_VERSION_NAME: ${{ inputs.customVersionName }}
           SOURCE_SHA: ${{ steps.gate.outputs.sha }}
         with:
           script: |
             const fs = require("fs");
-            const versionCode = Number(process.env.VERSION_CODE);
+            const gradleFile = fs.readFileSync("app/build.gradle.kts", "utf8");
+
             const releases = await github.paginate(github.rest.repos.listReleases, {
               owner: context.repo.owner,
               repo: context.repo.repo,
               per_page: 100,
             });
-            const requestedTag = `v${process.env.VERSION_NAME}`;
+            const publishedReleases = releases.filter(r => !r.draft);
+
+            // 1. Вычисляем следующий versionCode
+            let previousCode = 0;
+            for (const release of publishedReleases) {
+              const match = release.body?.match(/<!-- kinetimer-version-code: ([0-9]+) -->/);
+              if (match) {
+                const code = Number(match[1]);
+                if (code > previousCode) previousCode = code;
+              }
+            }
+            if (previousCode === 0) {
+              const configuredCode = gradleFile.match(
+                /versionCode\s*=\s*(?:releaseVersionCode\s*\?:\s*)?(\d+)/
+              );
+              if (!configuredCode) {
+                core.setFailed("Could not determine the current Gradle versionCode.");
+                return;
+              }
+              previousCode = Number(configuredCode[1]);
+            }
+            const versionCode = previousCode + 1;
+            if (versionCode > 2100000000) {
+              core.setFailed("Calculated versionCode exceeds 2100000000.");
+              return;
+            }
+
+            // 2. Вычисляем следующий versionName
+            let versionName = (process.env.CUSTOM_VERSION_NAME || "").trim();
+            if (!versionName) {
+              let baseVersion = "";
+              if (publishedReleases.length > 0) {
+                // Берем тег самого свежего опубликованного релиза и убираем префикс 'v'
+                baseVersion = publishedReleases[0].tag_name.replace(/^v/, "").split("-")[0];
+              } else {
+                const configuredName = gradleFile.match(
+                  /versionName\s*=\s*(?:releaseVersionName\s*\?:\s*)?"([^"]+)"/
+                );
+                baseVersion = configuredName ? configuredName[1].split("-")[0] : "1.0.0";
+              }
+
+              const parts = baseVersion.split(".").map(n => Number(n) || 0);
+              while (parts.length < 3) parts.push(0);
+              let [major, minor, patch] = parts;
+
+              const type = process.env.RELEASE_TYPE;
+              if (type === "major") {
+                major += 1;
+                minor = 0;
+                patch = 0;
+              } else if (type === "minor") {
+                minor += 1;
+                patch = 0;
+              } else {
+                patch += 1;
+              }
+              versionName = `${major}.${minor}.${patch}`;
+            }
+
+            if (!/^[0-9]+([.][0-9]+)*(-[0-9A-Za-z.-]+)?$/.test(versionName)) {
+              core.setFailed(`Invalid versionName format: ${versionName}`);
+              return;
+            }
+
+            // 3. Проверяем, что тег и релиз еще не заняты
+            const requestedTag = `v${versionName}`;
             if (releases.some(release => release.tag_name === requestedTag)) {
               core.setFailed(`A GitHub Release already exists for ${requestedTag}.`);
               return;
@@ -120,37 +174,12 @@ jobs:
               core.setFailed(`A git tag already exists for ${requestedTag}.`);
               return;
             } catch (error) {
-              if (error.status !== 404) {
-                throw error;
-              }
+              if (error.status !== 404) throw error;
             }
 
-            const previousRelease = releases.find(release => !release.draft);
-            let previousCode;
-            const recordedCode = previousRelease?.body?.match(
-              /<!-- kinetimer-version-code: ([0-9]+) -->/
-            );
-
-            if (recordedCode) {
-              previousCode = Number(recordedCode[1]);
-            } else {
-              const gradleFile = fs.readFileSync("app/build.gradle.kts", "utf8");
-              const configuredCode = gradleFile.match(
-                /versionCode\s*=\s*(?:releaseVersionCode\s*\?:\s*)?(\d+)/
-              );
-              if (!configuredCode) {
-                core.setFailed("Could not determine the current Gradle versionCode.");
-                return;
-              }
-              previousCode = Number(configuredCode[1]);
-            }
-
-            if (versionCode <= previousCode) {
-              core.setFailed(
-                `versionCode ${versionCode} must be greater than the previous versionCode ${previousCode}.`
-              );
-              return;
-            }
+            core.notice(`Releasing ${versionName} (versionCode: ${versionCode})`);
+            core.setOutput("versionName", versionName);
+            core.setOutput("versionCode", String(versionCode));
 
             const { data } = await github.rest.repos.generateReleaseNotes({
               owner: context.repo.owner,
@@ -216,15 +245,15 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          VERSION_NAME: ${{ inputs.versionName }}
-          VERSION_CODE: ${{ inputs.versionCode }}
+          VERSION_NAME: ${{ steps.release-notes.outputs.versionName }}
+          VERSION_CODE: ${{ steps.release-notes.outputs.versionCode }}
         run: bash ./gradlew :app:assembleRelease "-PreleaseVersionName=$VERSION_NAME" "-PreleaseVersionCode=$VERSION_CODE"
 
       - name: Verify APK signature and version
         shell: bash
         env:
-          VERSION_NAME: ${{ inputs.versionName }}
-          VERSION_CODE: ${{ inputs.versionCode }}
+          VERSION_NAME: ${{ steps.release-notes.outputs.versionName }}
+          VERSION_CODE: ${{ steps.release-notes.outputs.versionCode }}
         run: |
           apk="app/build/outputs/apk/release/app-release.apk"
           test -s "$apk"
@@ -237,7 +266,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NOTES_PATH: ${{ steps.release-notes.outputs.path }}
           SOURCE_SHA: ${{ steps.gate.outputs.sha }}
-          VERSION_NAME: ${{ inputs.versionName }}
+          VERSION_NAME: ${{ steps.release-notes.outputs.versionName }}
         run: |
           gh release create "v$VERSION_NAME" app/build/outputs/apk/release/app-release.apk \
             --title "KineTimer $VERSION_NAME" \

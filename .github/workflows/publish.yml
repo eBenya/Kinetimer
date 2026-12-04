@@ -180,10 +180,10 @@ jobs:
     needs: [build-apk, calculate-version]
     runs-on: ubuntu-latest
     steps:
-      - name: Download signed APK artifact
+      - name: Download signed release artifacts
         uses: actions/download-artifact@v7
         with:
-          name: release-apk
+          name: release-artifacts
           path: dist
 
       - name: Create GitHub Release and upload APK
@@ -198,3 +198,40 @@ jobs:
             --title "KineTimer $VERSION_NAME" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             --target "$GITHUB_SHA"
+
+#      - name: Publish to Google Play
+#        if: secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != ''
+#        uses: r0adkll/upload-google-play@v1
+#        with:
+#          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+#          packageName: ru.projectworkout.kneetempo
+#          releaseFiles: dist/app-release.aab
+#          track: internal
+#          status: completed
+#
+#      - name: Publish to RuStore
+#        if: secrets.RUSTORE_KEY_ID != '' && secrets.RUSTORE_PRIVATE_KEY != ''
+#        uses: leonid-s/rustore-publish-action@v1
+#        with:
+#          key-id: ${{ secrets.RUSTORE_KEY_ID }}
+#          private-key: ${{ secrets.RUSTORE_PRIVATE_KEY }}
+#          package-name: ru.projectworkout.kneetempo
+#          file-path: dist/app-release.aab
+#          publish-type: MANUAL
+#
+#      - name: Send APK to Telegram
+#        if: env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
+#        shell: bash
+#        env:
+#          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+#          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+#          VERSION_NAME: ${{ needs.calculate-version.outputs.versionName }}
+#          VERSION_CODE: ${{ needs.calculate-version.outputs.versionCode }}
+#        run: |
+#          apk_named="dist/KineTimer-v${VERSION_NAME}.apk"
+#          cp dist/app-release.apk "$apk_named"
+#
+#          curl -sS -f -X POST "https://telegram.org{TELEGRAM_BOT_TOKEN}/sendDocument" \
+#            -F "chat_id=${TELEGRAM_CHAT_ID}" \
+#            -F "document=@${apk_named}" \
+#            -F "caption=🚀 Вышла новая версия KineTimer ${VERSION_NAME} (build ${VERSION_CODE})"

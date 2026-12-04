@@ -78,7 +78,7 @@ jobs:
           chmod 600 "$RUNNER_TEMP/release-key.jks"
           echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release-key.jks" >> "$GITHUB_ENV"
 
-      - name: Build signed release APK
+      - name: Build signed release APK and AAB
         shell: bash
         env:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
@@ -94,25 +94,32 @@ jobs:
           if [[ -n "$VERSION_CODE" ]]; then
             gradle_args+=("-PreleaseVersionCode=$VERSION_CODE")
           fi
-          bash ./gradlew :app:assembleRelease "${gradle_args[@]}"
+          bash ./gradlew :app:assembleRelease :app:bundleRelease "${gradle_args[@]}"
 
-      - name: Verify APK signature and version
+      - name: Verify APK and AAB signatures and versions
         shell: bash
         env:
           VERSION_NAME: ${{ inputs.versionName }}
           VERSION_CODE: ${{ inputs.versionCode }}
         run: |
           apk="app/build/outputs/apk/release/app-release.apk"
+          aab="app/build/outputs/bundle/release/app-release.aab"
           test -s "$apk"
+          test -s "$aab"
+
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          jarsigner -verify -strict "$aab"
+
           if [[ -n "$VERSION_NAME" && -n "$VERSION_CODE" ]]; then
             "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" |
               grep -F "versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"
           fi
 
-      - name: Upload release APK artifact
+      - name: Upload release artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          name: release-artifacts
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
           retention-days: 7

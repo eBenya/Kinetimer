@@ -5,6 +5,19 @@ data class MovementPhase(
     val durationSeconds: Int,
 )
 
+enum class LibraryRecordOrigin(val storageValue: String) {
+    Bundled("bundled"),
+    CreatedByUser("created_by_user"),
+    Imported("imported"),
+    ;
+
+    companion object {
+        fun fromStorageValue(value: String): LibraryRecordOrigin =
+            entries.firstOrNull { it.storageValue == value }
+                ?: throw IllegalArgumentException("Unknown library record origin: $value.")
+    }
+}
+
 data class Exercise(
     val id: String,
     val name: String,
@@ -12,13 +25,14 @@ data class Exercise(
     val sets: Int,
     val repetitions: Int,
     val phases: List<MovementPhase>,
+    val origin: LibraryRecordOrigin = LibraryRecordOrigin.CreatedByUser,
 )
 
 data class WorkoutBlock(
     val id: String,
     val name: String,
     val exerciseIds: List<String>,
-    val isBuiltIn: Boolean = false,
+    val origin: LibraryRecordOrigin = LibraryRecordOrigin.CreatedByUser,
 )
 
 data class AppSettings(
@@ -28,6 +42,7 @@ data class AppSettings(
     val exerciseRestSeconds: Int = 90,
     val keepScreenOnDuringWorkout: Boolean = true,
     val language: AppLanguage = AppLanguage.Russian,
+    val importSimilarityThreshold: Int = 80,
 )
 
 enum class AppLanguage(val preferenceValue: String) {
@@ -77,6 +92,8 @@ sealed interface AppDestination {
     data object ExerciseLibrary : AppDestination
 
     data object Settings : AppDestination
+
+    data object ImportExport : AppDestination
 
     data class ExerciseEditor(val exerciseId: String?) : AppDestination
 

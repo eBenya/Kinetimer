@@ -18,6 +18,7 @@ import ru.projectworkout.kinetimer.ui.screens.ExerciseEditorScreen
 import ru.projectworkout.kinetimer.ui.screens.ExerciseLibraryScreen
 import ru.projectworkout.kinetimer.ui.screens.FinishedScreen
 import ru.projectworkout.kinetimer.ui.screens.HomeScreen
+import ru.projectworkout.kinetimer.ui.screens.ImportExportScreen
 import ru.projectworkout.kinetimer.ui.screens.PausedScreen
 import ru.projectworkout.kinetimer.ui.screens.PreparingScreen
 import ru.projectworkout.kinetimer.ui.screens.RestScreen
@@ -34,6 +35,7 @@ fun WorkoutApp(workoutViewModel: WorkoutViewModel = viewModel()) {
     val settingsState by workoutViewModel.settingsState.collectAsStateWithLifecycle()
     val exerciseEditorState by workoutViewModel.exerciseEditorState.collectAsStateWithLifecycle()
     val blockEditorState by workoutViewModel.blockEditorState.collectAsStateWithLifecycle()
+    val importExportState by workoutViewModel.importExportState.collectAsStateWithLifecycle()
     val appEffectQueue by workoutViewModel.appEffectQueue.collectAsStateWithLifecycle()
     val settings = settingsState.settings
     val view = LocalView.current
@@ -81,6 +83,7 @@ fun WorkoutApp(workoutViewModel: WorkoutViewModel = viewModel()) {
                 onDeleteBlock = { workoutViewModel.onAction(AppAction.DeleteBlock(it)) },
                 onOpenLibrary = { workoutViewModel.onAction(AppAction.OpenExerciseLibrary) },
                 onOpenSettings = { workoutViewModel.onAction(AppAction.OpenSettings) },
+                onOpenImportExport = { workoutViewModel.onAction(AppAction.OpenImportExport) },
                 onClearMessage = { workoutViewModel.onAction(AppAction.ClearMessage) },
             )
 
@@ -93,7 +96,34 @@ fun WorkoutApp(workoutViewModel: WorkoutViewModel = viewModel()) {
                 onCheckForUpdates = { workoutViewModel.onAction(AppAction.CheckForUpdates) },
                 onInstallUpdate = { workoutViewModel.onAction(AppAction.InstallUpdate) },
                 onOpenRelease = { workoutViewModel.onAction(AppAction.OpenRelease(it)) },
+                onOpenImportExport = { workoutViewModel.onAction(AppAction.OpenImportExport) },
                 onBack = { workoutViewModel.onAction(AppAction.GoHome) },
+            )
+
+        AppDestination.ImportExport ->
+            ImportExportScreen(
+                exercises = libraryState.exercises,
+                blocks = libraryState.blocks,
+                state = importExportState,
+                onSelectionChanged = { type, id, selected ->
+                    workoutViewModel.onAction(AppAction.ImportExportSelectionChanged(type, id, selected))
+                },
+                onExport = { workoutViewModel.onAction(AppAction.ImportExportExportRequested(it)) },
+                onExportRequestHandled = {
+                    workoutViewModel.onAction(AppAction.ImportExportExportHandled)
+                },
+                onImportJsonSelected = {
+                    workoutViewModel.onAction(AppAction.ImportExportJsonSelected(it))
+                },
+                onChoiceChanged = { type, importedId, choice, applyToRemaining ->
+                    workoutViewModel.onAction(
+                        AppAction.ImportExportChoiceChanged(type, importedId, choice, applyToRemaining),
+                    )
+                },
+                onConfirmImport = { workoutViewModel.onAction(AppAction.ImportExportConfirmed) },
+                onCancelImport = { workoutViewModel.onAction(AppAction.ImportExportCancelled) },
+                onError = { workoutViewModel.onAction(AppAction.ImportExportErrorShown(it)) },
+                onBack = { workoutViewModel.onAction(AppAction.CloseImportExport) },
             )
 
         AppDestination.ExerciseLibrary ->

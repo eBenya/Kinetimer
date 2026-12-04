@@ -20,6 +20,9 @@ import ru.projectworkout.kinetimer.R
 import ru.projectworkout.kinetimer.data.AppSettingsRepository
 import ru.projectworkout.kinetimer.data.ExerciseInUseException
 import ru.projectworkout.kinetimer.data.GitHubUpdateRepository
+import ru.projectworkout.kinetimer.data.LibraryExchangeCodec
+import ru.projectworkout.kinetimer.data.LibraryRecordType
+import ru.projectworkout.kinetimer.data.LibraryTransfer
 import ru.projectworkout.kinetimer.data.WorkoutLibraryDatabase
 import ru.projectworkout.kinetimer.domain.model.AppSettings
 import ru.projectworkout.kinetimer.domain.model.Exercise
@@ -33,6 +36,7 @@ import ru.projectworkout.kinetimer.domain.workout.WorkoutTiming
 
 class WorkoutViewModel(application: Application) : AndroidViewModel(application) {
     private val database = WorkoutLibraryDatabase(application)
+    private val libraryTransfer = LibraryTransfer(database)
     private val settingsRepository = AppSettingsRepository(application)
     private val updateRepository = GitHubUpdateRepository(application)
     val appVersion: String = updateRepository.currentVersion()
@@ -55,10 +59,14 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
     private val _blockEditorState = MutableStateFlow(BlockEditorUiState())
     val blockEditorState: StateFlow<BlockEditorUiState> = _blockEditorState.asStateFlow()
 
+    private val _importExportState = MutableStateFlow(ImportExportUiState())
+    val importExportState: StateFlow<ImportExportUiState> = _importExportState.asStateFlow()
+
     private val _appEffectQueue = MutableStateFlow(AppEffectQueue())
     val appEffectQueue: StateFlow<AppEffectQueue> = _appEffectQueue.asStateFlow()
 
     private var timerJob: Job? = null
+    private var nextExportRequestId = 1L
 
     init {
         refreshLibrary()
@@ -77,6 +85,41 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
                 clearEditorDrafts()
                 updateNavigation(AppNavigationAction.OpenSettings)
             }
+
+            AppAction.OpenImportExport -> {
+                clearMessage()
+                clearEditorDrafts()
+                updateImportExport(ImportExportUiAction.Cancelled)
+                updateNavigation(AppNavigationAction.OpenImportExport)
+            }
+
+            AppAction.CloseImportExport -> {
+                updateImportExport(ImportExportUiAction.Cancelled)
+                updateNavigation(AppNavigationAction.CloseImportExport)
+            }
+
+            is AppAction.ImportExportSelectionChanged ->
+                updateImportExport(
+                    ImportExportUiAction.SelectionChanged(action.type, action.id, action.selected),
+                )
+            is AppAction.ImportExportExportRequested -> requestLibraryExport(action.mode)
+            AppAction.ImportExportExportHandled ->
+                updateImportExport(ImportExportUiAction.ExportRequestHandled)
+            is AppAction.ImportExportJsonSelected -> previewLibraryImport(action.json)
+            is AppAction.ImportExportChoiceChanged ->
+                updateImportExport(
+                    ImportExportUiAction.ChoiceChanged(
+                        action.type,
+                        action.importedId,
+                        action.choice,
+                        action.applyToRemaining,
+                    ),
+                )
+            AppAction.ImportExportConfirmed -> confirmLibraryImport()
+            AppAction.ImportExportCancelled ->
+                updateImportExport(ImportExportUiAction.Cancelled)
+            is AppAction.ImportExportErrorShown ->
+                updateImportExport(ImportExportUiAction.ErrorShown(action.message))
 
             AppAction.CreateExercise -> {
                 clearMessage()
@@ -162,6 +205,102 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
             AppCompatDelegate.setApplicationLocales(
                 LocaleListCompat.forLanguageTags(settings.language.preferenceValue),
             )
+        }
+    }
+
+    private fun updateImportExport(action: ImportExportUiAction) {
+        _importExportState.value = ImportExportUiReducer.reduce(_importExportState.value, action)
+    }
+
+    private fun requestLibraryExport(mode: ExportRequestMode) {
+        val state = _importExportState.value
+        viewModelScope.launch {
+            try {
+                val json =
+                    withContext(Dispatchers.IO) {
+                        val document =
+                            libraryTransfer.export(
+                                exerciseIds = state.selectedExerciseIds,
+                                blockIds = state.selectedBlockIds,
+                            )
+                        LibraryExchangeCodec.encode(document)
+                    }
+                val request =
+                    ExportRequest(
+                        id = nextExportRequestId++,
+                        mode = mode,
+                        json = json,
+                    )
+                updateImportExport(ImportExportUiAction.ExportReady(request))
+            } catch (exception: IllegalArgumentException) {
+                updateImportExport(ImportExportUiAction.ErrorShown(R.string.error_import_export))
+            } catch (exception: SQLiteException) {
+                updateImportExport(ImportExportUiAction.ErrorShown(R.string.error_import_export))
+            }
+        }
+    }
+
+    private fun previewLibraryImport(json: String) {
+        updateImportExport(ImportExportUiAction.Cancelled)
+        viewModelScope.launch {
+            try {
+                val preview =
+                    withContext(Dispatchers.IO) {
+                        val document = LibraryExchangeCodec.decode(json)
+                        libraryTransfer.preview(
+                            document,
+                            _settingsState.value.settings.importSimilarityThreshold,
+                        )
+                    }
+                updateImportExport(ImportExportUiAction.PreviewReady(preview))
+            } catch (exception: IllegalArgumentException) {
+                updateImportExport(ImportExportUiAction.ErrorShown(R.string.error_import_export))
+            } catch (exception: SQLiteException) {
+                updateImportExport(ImportExportUiAction.ErrorShown(R.string.error_import_export))
+            }
+        }
+    }
+
+    private fun confirmLibraryImport() {
+        val state = _importExportState.value
+        val preview = state.preview ?: return
+        val allConflictsResolved =
+            preview.conflicts.all { conflict ->
+                when (conflict.type) {
+                    LibraryRecordType.Exercise ->
+                        conflict.importedId in state.choices.exercises
+                    LibraryRecordType.Block ->
+                        conflict.importedId in state.choices.blocks
+                }
+            }
+        if (!allConflictsResolved) return
+
+        viewModelScope.launch {
+            try {
+                val (summary, snapshot) =
+                    withContext(Dispatchers.IO) {
+                        val result =
+                            libraryTransfer.import(
+                                document = preview.document,
+                                similarityThreshold = _settingsState.value.settings.importSimilarityThreshold,
+                                choices = state.choices,
+                            )
+                        result to database.snapshot()
+                    }
+                _libraryState.value =
+                    LibraryUiReducer.reduce(
+                        _libraryState.value,
+                        LibraryUiAction.Loaded(snapshot.exercises, snapshot.blocks),
+                    )
+                updateImportExport(ImportExportUiAction.ImportFinished)
+                _importExportState.value = _importExportState.value.copy(importSummary = summary)
+            } catch (exception: IllegalArgumentException) {
+                updateImportExport(ImportExportUiAction.ErrorShown(R.string.error_import_export))
+            } catch (exception: IllegalStateException) {
+                updateImportExport(ImportExportUiAction.ErrorShown(R.string.error_import_export))
+            } catch (exception: SQLiteException) {
+                updateImportExport(ImportExportUiAction.ErrorShown(R.string.error_import_export))
+            }
         }
     }
 

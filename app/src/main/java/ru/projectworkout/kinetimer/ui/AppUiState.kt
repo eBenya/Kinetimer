@@ -6,10 +6,14 @@ import ru.projectworkout.kinetimer.domain.model.Exercise
 import ru.projectworkout.kinetimer.domain.model.UpdateState
 import ru.projectworkout.kinetimer.domain.model.WorkoutBlock
 import ru.projectworkout.kinetimer.domain.model.MovementPhase
+import ru.projectworkout.kinetimer.data.ImportChoices
+import ru.projectworkout.kinetimer.data.ImportPreview
+import ru.projectworkout.kinetimer.data.ImportSummary
 
 data class AppNavigationState(
     val destination: AppDestination = AppDestination.Home,
     val workoutActive: Boolean = false,
+    val importExportReturnDestination: AppDestination = AppDestination.Home,
 )
 
 data class LibraryUiState(
@@ -21,6 +25,27 @@ data class LibraryUiState(
 data class SettingsUiState(
     val settings: AppSettings,
     val updateState: UpdateState = UpdateState.Idle,
+)
+
+data class ImportExportUiState(
+    val selectedExerciseIds: Set<String> = emptySet(),
+    val selectedBlockIds: Set<String> = emptySet(),
+    val preview: ImportPreview? = null,
+    val choices: ImportChoices = ImportChoices(),
+    val exportRequest: ExportRequest? = null,
+    val importSummary: ImportSummary? = null,
+    val errorMessage: Int? = null,
+)
+
+enum class ExportRequestMode {
+    Share,
+    Save,
+}
+
+data class ExportRequest(
+    val id: Long,
+    val mode: ExportRequestMode,
+    val json: String,
 )
 
 data class ExercisePhaseDraft(

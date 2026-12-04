@@ -41,6 +41,7 @@ fun SettingsScreen(
     onCheckForUpdates: () -> Unit,
     onInstallUpdate: () -> Unit,
     onOpenRelease: (String) -> Unit,
+    onOpenImportExport: () -> Unit,
     onBack: () -> Unit,
 ) {
     var languageMenuExpanded by remember { mutableStateOf(false) }
@@ -143,6 +144,21 @@ fun SettingsScreen(
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.settings_import_export), style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.settings_import_similarity_description))
+                PercentSetting(
+                    title = stringResource(R.string.settings_import_similarity_threshold),
+                    percent = settings.importSimilarityThreshold,
+                    onChange = { onSettingsChange(settings.copy(importSimilarityThreshold = it)) },
+                )
+                OutlinedButton(onClick = onOpenImportExport, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.settings_open_import_export))
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.settings_updates), style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(R.string.settings_installed_version, appVersion))
                 when (updateState) {
@@ -208,6 +224,28 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun PercentSetting(
+    title: String,
+    percent: Int,
+    onChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        TextButton(onClick = { onChange((percent - SIMILARITY_STEP).coerceAtLeast(MIN_SIMILARITY)) }, enabled = percent > MIN_SIMILARITY) {
+            Text("−")
+        }
+        Text("$percent%", style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = { onChange((percent + SIMILARITY_STEP).coerceAtMost(MAX_SIMILARITY)) }, enabled = percent < MAX_SIMILARITY) {
+            Text("+")
+        }
+    }
+}
+
+@Composable
 private fun SwitchSetting(
     title: String,
     description: String,
@@ -261,3 +299,6 @@ private const val PREPARATION_STEP_SECONDS = 5
 private const val MIN_REST_SECONDS = 0
 private const val MAX_REST_SECONDS = 300
 private const val REST_STEP_SECONDS = 15
+private const val MIN_SIMILARITY = 50
+private const val MAX_SIMILARITY = 100
+private const val SIMILARITY_STEP = 5

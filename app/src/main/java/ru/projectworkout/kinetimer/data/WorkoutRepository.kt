@@ -1,6 +1,7 @@
 package ru.projectworkout.kinetimer.data
 
 import ru.projectworkout.kinetimer.domain.model.Exercise
+import ru.projectworkout.kinetimer.domain.model.LibraryRecordOrigin
 import ru.projectworkout.kinetimer.domain.model.MovementPhase
 import ru.projectworkout.kinetimer.domain.model.WorkoutBlock
 
@@ -120,7 +121,7 @@ object WorkoutRepository {
         )
 
     val allExercises: List<Exercise>
-        get() = gymExercises + homeExercises
+        get() = (gymExercises + homeExercises).map { it.copy(origin = LibraryRecordOrigin.Bundled) }
 
     val builtInBlocks =
         listOf(
@@ -128,13 +129,13 @@ object WorkoutRepository {
                 id = "gym",
                 name = "Тренировка в зале",
                 exerciseIds = gymExercises.map(Exercise::id),
-                isBuiltIn = true,
+                origin = LibraryRecordOrigin.Bundled,
             ),
             WorkoutBlock(
                 id = "home",
                 name = "Домашняя тренировка",
                 exerciseIds = homeExercises.map(Exercise::id),
-                isBuiltIn = true,
+                origin = LibraryRecordOrigin.Bundled,
             ),
         )
 }

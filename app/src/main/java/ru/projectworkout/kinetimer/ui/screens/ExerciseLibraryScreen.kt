@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ru.projectworkout.kinetimer.R
 import ru.projectworkout.kinetimer.domain.model.Exercise
+import ru.projectworkout.kinetimer.domain.model.LibraryRecordOrigin
 
 @Composable
 fun ExerciseLibraryScreen(
@@ -63,6 +64,13 @@ fun ExerciseLibraryScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    if (exercise.origin == LibraryRecordOrigin.Imported) {
+                        Text(
+                            stringResource(R.string.record_origin_imported),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(stringResource(R.string.exercise_sets_reps, exercise.sets, exercise.repetitions))
                     val secondsUnit = stringResource(R.string.duration_seconds_short)
                     val durations = exercise.phases.joinToString { "${it.durationSeconds} $secondsUnit" }
@@ -77,10 +85,8 @@ fun ExerciseLibraryScreen(
                         OutlinedButton(onClick = { onEdit(exercise.id) }) {
                             Text(stringResource(R.string.common_edit))
                         }
-                        if (exercise.id.startsWith("custom-")) {
-                            TextButton(onClick = { onDelete(exercise.id) }) {
-                                Text(stringResource(R.string.common_delete))
-                            }
+                        TextButton(onClick = { onDelete(exercise.id) }) {
+                            Text(stringResource(R.string.common_delete))
                         }
                     }
                 }

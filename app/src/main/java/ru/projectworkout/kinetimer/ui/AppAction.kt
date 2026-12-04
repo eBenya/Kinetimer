@@ -2,11 +2,42 @@ package ru.projectworkout.kinetimer.ui
 
 import ru.projectworkout.kinetimer.domain.model.AppSettings
 import ru.projectworkout.kinetimer.domain.model.Exercise
+import ru.projectworkout.kinetimer.data.ImportConflictChoice
+import ru.projectworkout.kinetimer.data.LibraryRecordType
 
 sealed interface AppAction {
     data object OpenExerciseLibrary : AppAction
 
     data object OpenSettings : AppAction
+
+    data object OpenImportExport : AppAction
+
+    data object CloseImportExport : AppAction
+
+    data class ImportExportSelectionChanged(
+        val type: LibraryRecordType,
+        val id: String,
+        val selected: Boolean,
+    ) : AppAction
+
+    data class ImportExportExportRequested(val mode: ExportRequestMode) : AppAction
+
+    data object ImportExportExportHandled : AppAction
+
+    data class ImportExportJsonSelected(val json: String) : AppAction
+
+    data class ImportExportChoiceChanged(
+        val type: LibraryRecordType,
+        val importedId: String,
+        val choice: ImportConflictChoice,
+        val applyToRemaining: Boolean = false,
+    ) : AppAction
+
+    data object ImportExportConfirmed : AppAction
+
+    data object ImportExportCancelled : AppAction
+
+    data class ImportExportErrorShown(val message: Int) : AppAction
 
     data object CreateExercise : AppAction
 

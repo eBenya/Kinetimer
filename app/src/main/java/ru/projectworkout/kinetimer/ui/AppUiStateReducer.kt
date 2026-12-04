@@ -5,10 +5,16 @@ import ru.projectworkout.kinetimer.domain.model.AppDestination
 import ru.projectworkout.kinetimer.domain.model.Exercise
 import ru.projectworkout.kinetimer.domain.model.UpdateState
 import ru.projectworkout.kinetimer.domain.model.WorkoutBlock
+import ru.projectworkout.kinetimer.data.ImportChoices
+import ru.projectworkout.kinetimer.data.ImportConflictChoice
+import ru.projectworkout.kinetimer.data.ImportPreview
+import ru.projectworkout.kinetimer.data.LibraryRecordType
 
 sealed interface AppNavigationAction {
     data object OpenLibrary : AppNavigationAction
     data object OpenSettings : AppNavigationAction
+    data object OpenImportExport : AppNavigationAction
+    data object CloseImportExport : AppNavigationAction
     data class OpenExerciseEditor(val exerciseId: String?) : AppNavigationAction
     data class OpenBlockEditor(val blockId: String?) : AppNavigationAction
     data object GoHome : AppNavigationAction
@@ -26,6 +32,16 @@ object AppNavigationReducer {
                 AppNavigationState(destination = AppDestination.ExerciseLibrary)
             AppNavigationAction.OpenSettings ->
                 AppNavigationState(destination = AppDestination.Settings)
+            AppNavigationAction.OpenImportExport ->
+                state.copy(
+                    destination = AppDestination.ImportExport,
+                    importExportReturnDestination = state.destination,
+                )
+            AppNavigationAction.CloseImportExport ->
+                AppNavigationState(
+                    destination = state.importExportReturnDestination,
+                    workoutActive = state.workoutActive,
+                )
             is AppNavigationAction.OpenExerciseEditor ->
                 AppNavigationState(
                     destination = AppDestination.ExerciseEditor(action.exerciseId),
@@ -47,6 +63,93 @@ object AppNavigationReducer {
                 }
             AppNavigationAction.FinishWorkout ->
                 AppNavigationState(destination = AppDestination.Home)
+        }
+}
+
+sealed interface ImportExportUiAction {
+    data class SelectionChanged(val type: LibraryRecordType, val id: String, val selected: Boolean) : ImportExportUiAction
+    data class PreviewReady(val preview: ImportPreview) : ImportExportUiAction
+    data class ExportReady(val request: ExportRequest) : ImportExportUiAction
+    data object ExportRequestHandled : ImportExportUiAction
+    data class ChoiceChanged(
+        val type: LibraryRecordType,
+        val importedId: String,
+        val choice: ImportConflictChoice,
+        val applyToRemaining: Boolean = false,
+    ) : ImportExportUiAction
+    data class ErrorShown(val message: Int) : ImportExportUiAction
+    data object ImportFinished : ImportExportUiAction
+    data object Cancelled : ImportExportUiAction
+}
+
+object ImportExportUiReducer {
+    fun reduce(
+        state: ImportExportUiState,
+        action: ImportExportUiAction,
+    ): ImportExportUiState =
+        when (action) {
+            is ImportExportUiAction.SelectionChanged ->
+                when (action.type) {
+                    LibraryRecordType.Exercise ->
+                        state.copy(
+                            selectedExerciseIds =
+                                if (action.selected) state.selectedExerciseIds + action.id
+                                else state.selectedExerciseIds - action.id,
+                        )
+                    LibraryRecordType.Block ->
+                        state.copy(
+                            selectedBlockIds =
+                                if (action.selected) state.selectedBlockIds + action.id
+                                else state.selectedBlockIds - action.id,
+                        )
+                }
+            is ImportExportUiAction.PreviewReady ->
+                state.copy(
+                    preview = action.preview,
+                    choices = ImportChoices(),
+                    importSummary = null,
+                    errorMessage = null,
+                )
+            is ImportExportUiAction.ExportReady ->
+                state.copy(exportRequest = action.request, importSummary = null, errorMessage = null)
+            ImportExportUiAction.ExportRequestHandled ->
+                state.copy(exportRequest = null)
+            is ImportExportUiAction.ChoiceChanged -> {
+                val target = when (action.type) {
+                    LibraryRecordType.Exercise -> state.choices.exercises
+                    LibraryRecordType.Block -> state.choices.blocks
+                }.toMutableMap()
+                val conflicts = state.preview?.conflicts.orEmpty().filter { it.type == action.type }
+                val selectedIndex = conflicts.indexOfFirst { it.importedId == action.importedId }
+                conflicts.forEachIndexed { index, conflict ->
+                    if (selectedIndex >= 0 &&
+                        (index == selectedIndex || (action.applyToRemaining && index > selectedIndex))
+                    ) {
+                        if (action.choice is ImportConflictChoice.Replace &&
+                            conflict.candidates.none { it.id == action.choice.candidateId }
+                        ) {
+                            return@forEachIndexed
+                        }
+                        target[conflict.importedId] = action.choice
+                    }
+                }
+                val choices =
+                    when (action.type) {
+                        LibraryRecordType.Exercise -> state.choices.copy(exercises = target)
+                        LibraryRecordType.Block -> state.choices.copy(blocks = target)
+                    }
+                state.copy(choices = choices)
+            }
+            is ImportExportUiAction.ErrorShown -> state.copy(errorMessage = action.message)
+            ImportExportUiAction.ImportFinished,
+            ImportExportUiAction.Cancelled,
+            -> state.copy(
+                preview = null,
+                choices = ImportChoices(),
+                exportRequest = null,
+                importSummary = null,
+                errorMessage = null,
+            )
         }
 }
 

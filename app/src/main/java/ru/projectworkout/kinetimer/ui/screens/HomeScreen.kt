@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ru.projectworkout.kinetimer.R
+import ru.projectworkout.kinetimer.domain.model.LibraryRecordOrigin
 import ru.projectworkout.kinetimer.domain.model.WorkoutBlock
 
 @Composable
@@ -36,13 +37,28 @@ fun HomeScreen(
     onDeleteBlock: (String) -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenImportExport: () -> Unit,
     onClearMessage: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                stringResource(R.string.app_name),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            TextButton(onClick = onOpenImportExport) {
+                Text(stringResource(R.string.home_import_export))
+            }
+        }
         Text(stringResource(R.string.home_tagline), style = MaterialTheme.typography.bodyLarge)
         if (message != null) {
             Text(stringResource(message), color = MaterialTheme.colorScheme.error)
@@ -50,10 +66,12 @@ fun HomeScreen(
         }
 
         Text(stringResource(R.string.home_built_in_workouts), style = MaterialTheme.typography.titleLarge)
-        blocks.filter(WorkoutBlock::isBuiltIn).forEach { block ->
+        blocks.filter { it.origin == LibraryRecordOrigin.Bundled }.forEach { block ->
             BlockCard(
                 block = block,
                 onStart = { onStartBlock(block.id) },
+                onEdit = { onEditBlock(block.id) },
+                onDelete = { onDeleteBlock(block.id) },
             )
         }
 
@@ -65,7 +83,7 @@ fun HomeScreen(
             Text(stringResource(R.string.home_my_blocks), style = MaterialTheme.typography.titleLarge)
             TextButton(onClick = onCreateBlock) { Text(stringResource(R.string.home_create_block)) }
         }
-        val customBlocks = blocks.filterNot(WorkoutBlock::isBuiltIn)
+        val customBlocks = blocks.filter { it.origin != LibraryRecordOrigin.Bundled }
         if (customBlocks.isEmpty()) {
             Text(stringResource(R.string.home_build_your_sequence))
         } else {
@@ -108,6 +126,13 @@ private fun BlockCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
+            if (block.origin == LibraryRecordOrigin.Imported) {
+                Text(
+                    stringResource(R.string.record_origin_imported),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text(
                 pluralStringResource(R.plurals.exercise_count, block.exerciseIds.size, block.exerciseIds.size),
                 style = MaterialTheme.typography.bodyMedium,

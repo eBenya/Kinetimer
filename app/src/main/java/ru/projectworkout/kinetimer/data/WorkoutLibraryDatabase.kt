@@ -5,13 +5,14 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import ru.projectworkout.kinetimer.domain.model.Exercise
+import ru.projectworkout.kinetimer.domain.model.LibraryRecordOrigin
 import ru.projectworkout.kinetimer.domain.model.MovementPhase
 import ru.projectworkout.kinetimer.domain.model.WorkoutBlock
 
 class ExerciseInUseException : Exception("Сначала удалите упражнение из своих блоков.")
 
 class WorkoutLibraryDatabase(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION) {
+    SQLiteOpenHelper(context.applicationContext, DATABASE_NAME, null, DATABASE_VERSION), LibraryImportStore {
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
@@ -26,7 +27,7 @@ class WorkoutLibraryDatabase(context: Context) :
                 technique TEXT NOT NULL,
                 sets INTEGER NOT NULL CHECK(sets > 0),
                 repetitions INTEGER NOT NULL CHECK(repetitions > 0),
-                built_in INTEGER NOT NULL DEFAULT 0
+                origin TEXT NOT NULL
             )
             """.trimIndent(),
         )
@@ -46,7 +47,7 @@ class WorkoutLibraryDatabase(context: Context) :
             CREATE TABLE workout_blocks (
                 id TEXT PRIMARY KEY NOT NULL,
                 name TEXT NOT NULL,
-                built_in INTEGER NOT NULL DEFAULT 0
+                origin TEXT NOT NULL
             )
             """.trimIndent(),
         )
@@ -61,7 +62,7 @@ class WorkoutLibraryDatabase(context: Context) :
             """.trimIndent(),
         )
 
-        WorkoutRepository.allExercises.forEach { insertExercise(db, it, builtIn = true) }
+        WorkoutRepository.allExercises.forEach { insertExercise(db, it, LibraryRecordOrigin.Bundled) }
         WorkoutRepository.builtInBlocks.forEach { block ->
             insertBlock(db, block.copy(exerciseIds = emptyList()))
             block.exerciseIds.forEachIndexed { index, exerciseId ->
@@ -70,12 +71,31 @@ class WorkoutLibraryDatabase(context: Context) :
         }
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE exercises ADD COLUMN origin TEXT NOT NULL DEFAULT 'created_by_user'")
+            db.execSQL(
+                "UPDATE exercises SET origin = CASE WHEN built_in = 1 THEN 'bundled' ELSE 'created_by_user' END",
+            )
+            db.execSQL("ALTER TABLE workout_blocks ADD COLUMN origin TEXT NOT NULL DEFAULT 'created_by_user'")
+            db.execSQL(
+                "UPDATE workout_blocks SET origin = CASE WHEN built_in = 1 THEN 'bundled' ELSE 'created_by_user' END",
+            )
+        }
+    }
 
     fun getExercises(): List<Exercise> {
         val db = readableDatabase
         val exercises = mutableListOf<Exercise>()
-        db.query("exercises", null, null, null, null, null, "built_in DESC, name COLLATE NOCASE").use { cursor ->
+        db.query(
+            "exercises",
+            null,
+            null,
+            null,
+            null,
+            null,
+            "CASE WHEN origin = 'bundled' THEN 0 ELSE 1 END, name COLLATE NOCASE",
+        ).use { cursor ->
             while (cursor.moveToNext()) {
                 val id = cursor.getString(cursor.getColumnIndexOrThrow("id"))
                 exercises +=
@@ -89,6 +109,10 @@ class WorkoutLibraryDatabase(context: Context) :
                         sets = cursor.getInt(cursor.getColumnIndexOrThrow("sets")),
                         repetitions = cursor.getInt(cursor.getColumnIndexOrThrow("repetitions")),
                         phases = getPhases(db, id),
+                        origin =
+                            LibraryRecordOrigin.fromStorageValue(
+                                cursor.getString(cursor.getColumnIndexOrThrow("origin")),
+                            ),
                     )
             }
         }
@@ -104,7 +128,7 @@ class WorkoutLibraryDatabase(context: Context) :
             null,
             null,
             null,
-            "built_in DESC, name COLLATE NOCASE",
+            "CASE WHEN origin = 'bundled' THEN 0 ELSE 1 END, name COLLATE NOCASE",
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val id = cursor.getString(cursor.getColumnIndexOrThrow("id"))
@@ -113,25 +137,31 @@ class WorkoutLibraryDatabase(context: Context) :
                         id = id,
                         name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
                         exerciseIds = getBlockExerciseIds(id),
-                        isBuiltIn = cursor.getInt(cursor.getColumnIndexOrThrow("built_in")) == 1,
+                        origin =
+                            LibraryRecordOrigin.fromStorageValue(
+                                cursor.getString(cursor.getColumnIndexOrThrow("origin")),
+                            ),
                     )
             }
+
         }
         return blocks
     }
+
+    override fun snapshot(): LibrarySnapshot = LibrarySnapshot(getExercises(), getBlocks())
 
     fun saveExercise(exercise: Exercise) {
         requireValid(exercise)
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val existing = db.query("exercises", arrayOf("built_in"), "id = ?", arrayOf(exercise.id), null, null, null)
-            val (exerciseExists, isBuiltIn) =
+            val existing = db.query("exercises", arrayOf("origin"), "id = ?", arrayOf(exercise.id), null, null, null)
+            val existingOrigin =
                 existing.use {
                     if (it.moveToFirst()) {
-                        true to (it.getInt(it.getColumnIndexOrThrow("built_in")) == 1)
+                        LibraryRecordOrigin.fromStorageValue(it.getString(it.getColumnIndexOrThrow("origin")))
                     } else {
-                        false to false
+                        null
                     }
                 }
 
@@ -142,9 +172,9 @@ class WorkoutLibraryDatabase(context: Context) :
                     put("technique", exercise.technique.joinToString("\n") { it.trim() })
                     put("sets", exercise.sets)
                     put("repetitions", exercise.repetitions)
-                    put("built_in", if (isBuiltIn) 1 else 0)
+                    put("origin", (existingOrigin ?: exercise.origin).storageValue)
                 }
-            if (exerciseExists) {
+            if (existingOrigin != null) {
                 db.update("exercises", values, "id = ?", arrayOf(exercise.id))
             } else {
                 db.insertOrThrow("exercises", null, values)
@@ -161,18 +191,8 @@ class WorkoutLibraryDatabase(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.query(
-                "exercises",
-                arrayOf("built_in"),
-                "id = ?",
-                arrayOf(exerciseId),
-                null,
-                null,
-                null,
-            ).use { cursor ->
-                if (!cursor.moveToFirst() || cursor.getInt(cursor.getColumnIndexOrThrow("built_in")) == 1) {
-                    return
-                }
+            db.query("exercises", arrayOf("id"), "id = ?", arrayOf(exerciseId), null, null, null).use {
+                if (!it.moveToFirst()) return
             }
             db.query(
                 "block_exercises",
@@ -202,24 +222,27 @@ class WorkoutLibraryDatabase(context: Context) :
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val existing = db.query("workout_blocks", arrayOf("built_in"), "id = ?", arrayOf(block.id), null, null, null)
-            val isBuiltIn =
+            val existing = db.query("workout_blocks", arrayOf("origin"), "id = ?", arrayOf(block.id), null, null, null)
+            val existingOrigin =
                 existing.use {
-                    it.moveToFirst() && it.getInt(it.getColumnIndexOrThrow("built_in")) == 1
+                    if (it.moveToFirst()) {
+                        LibraryRecordOrigin.fromStorageValue(it.getString(it.getColumnIndexOrThrow("origin")))
+                    } else {
+                        null
+                    }
                 }
-            check(!isBuiltIn) { "Встроенные блоки нельзя редактировать." }
 
             val values =
                 ContentValues().apply {
                     put("id", block.id)
                     put("name", block.name.trim())
-                    put("built_in", 0)
+                    put("origin", (existingOrigin ?: block.origin).storageValue)
                 }
             val updated =
                 db.update(
                     "workout_blocks",
                     values,
-                    "id = ? AND built_in = 0",
+                    "id = ?",
                     arrayOf(block.id),
                 )
             if (updated == 0) db.insertOrThrow("workout_blocks", null, values)
@@ -234,7 +257,71 @@ class WorkoutLibraryDatabase(context: Context) :
     }
 
     fun deleteBlock(blockId: String) {
-        writableDatabase.delete("workout_blocks", "id = ? AND built_in = 0", arrayOf(blockId))
+        writableDatabase.delete("workout_blocks", "id = ?", arrayOf(blockId))
+    }
+
+    override fun applyImport(
+        exercises: List<Exercise>,
+        blocks: List<WorkoutBlock>,
+        replaceExerciseIds: Set<String>,
+        replaceBlockIds: Set<String>,
+    ) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            exercises.forEach { exercise ->
+                requireValid(exercise)
+                val exists =
+                    db.query("exercises", arrayOf("id"), "id = ?", arrayOf(exercise.id), null, null, null)
+                        .use { it.moveToFirst() }
+                check(exists == (exercise.id in replaceExerciseIds)) { "Import exercise target changed before commit." }
+                val values =
+                    ContentValues().apply {
+                        put("id", exercise.id)
+                        put("name", exercise.name.trim())
+                        put("technique", exercise.technique.joinToString("\n") { it.trim() })
+                        put("sets", exercise.sets)
+                        put("repetitions", exercise.repetitions)
+                        put("origin", LibraryRecordOrigin.Imported.storageValue)
+                    }
+                if (exists) {
+                    db.update("exercises", values, "id = ?", arrayOf(exercise.id))
+                    db.delete("phases", "exercise_id = ?", arrayOf(exercise.id))
+                } else {
+                    db.insertOrThrow("exercises", null, values)
+                }
+                exercise.phases.forEachIndexed { index, phase -> insertPhase(db, exercise.id, index, phase) }
+            }
+            blocks.forEach { block ->
+                require(block.name.isNotBlank()) { "Введите название блока." }
+                require(block.exerciseIds.isNotEmpty()) { "Добавьте в блок хотя бы одно упражнение." }
+                require(block.exerciseIds.distinct().size == block.exerciseIds.size) {
+                    "Одно упражнение нельзя добавить в блок дважды."
+                }
+                val exists =
+                    db.query("workout_blocks", arrayOf("id"), "id = ?", arrayOf(block.id), null, null, null)
+                        .use { it.moveToFirst() }
+                check(exists == (block.id in replaceBlockIds)) { "Import block target changed before commit." }
+                val values =
+                    ContentValues().apply {
+                        put("id", block.id)
+                        put("name", block.name.trim())
+                        put("origin", LibraryRecordOrigin.Imported.storageValue)
+                    }
+                if (exists) {
+                    db.update("workout_blocks", values, "id = ?", arrayOf(block.id))
+                    db.delete("block_exercises", "block_id = ?", arrayOf(block.id))
+                } else {
+                    db.insertOrThrow("workout_blocks", null, values)
+                }
+                block.exerciseIds.forEachIndexed { index, exerciseId ->
+                    insertBlockExercise(db, block.id, exerciseId, index)
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     private fun getPhases(db: SQLiteDatabase, exerciseId: String): List<MovementPhase> {
@@ -290,7 +377,7 @@ class WorkoutLibraryDatabase(context: Context) :
     private fun insertExercise(
         db: SQLiteDatabase,
         exercise: Exercise,
-        builtIn: Boolean,
+        origin: LibraryRecordOrigin,
     ) {
         val values =
             ContentValues().apply {
@@ -299,7 +386,7 @@ class WorkoutLibraryDatabase(context: Context) :
                 put("technique", exercise.technique.joinToString("\n"))
                 put("sets", exercise.sets)
                 put("repetitions", exercise.repetitions)
-                put("built_in", if (builtIn) 1 else 0)
+                put("origin", origin.storageValue)
             }
         db.insertOrThrow("exercises", null, values)
         exercise.phases.forEachIndexed { index, phase -> insertPhase(db, exercise.id, index, phase) }
@@ -329,7 +416,7 @@ class WorkoutLibraryDatabase(context: Context) :
             ContentValues().apply {
                 put("id", block.id)
                 put("name", block.name)
-                put("built_in", if (block.isBuiltIn) 1 else 0)
+                put("origin", block.origin.storageValue)
             }
         db.insertOrThrow("workout_blocks", null, values)
     }
@@ -351,6 +438,6 @@ class WorkoutLibraryDatabase(context: Context) :
 
     private companion object {
         const val DATABASE_NAME = "knee_tempo.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
     }
 }

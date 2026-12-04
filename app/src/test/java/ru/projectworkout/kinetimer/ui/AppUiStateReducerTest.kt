@@ -60,6 +60,21 @@ class AppUiStateReducerTest {
         assertEquals(AppDestination.ExerciseEditor("exercise-2"), exerciseNext.destination)
         assertEquals(AppDestination.BlockEditor("block-3"), blockNext.destination)
     }
+
+    @Test
+    fun importExportIsReachableAsADestination() {
+        val next =
+            AppNavigationReducer.reduce(
+                AppNavigationState(destination = AppDestination.Settings),
+                AppNavigationAction.OpenImportExport,
+            )
+
+        assertEquals(AppDestination.ImportExport, next.destination)
+        val back = AppNavigationReducer.reduce(next, AppNavigationAction.CloseImportExport)
+
+        assertEquals(AppDestination.Settings, back.destination)
+    }
+
     @Test
     fun appEffectsAreConsumedOnce() {
         val withEffect =

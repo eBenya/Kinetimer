@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import ru.projectworkout.kinetimer.R
 import ru.projectworkout.kinetimer.domain.model.Exercise
+import ru.projectworkout.kinetimer.domain.model.LibraryRecordOrigin
 import ru.projectworkout.kinetimer.domain.model.WorkoutBlock
 import java.util.Locale
 
@@ -18,7 +19,7 @@ fun localizedBlockName(block: WorkoutBlock): String {
             "home" -> R.string.builtin_block_home
             else -> return block.name
         }
-    return localizedBuiltInValue(block.name, resourceId, block.isBuiltIn)
+    return localizedBuiltInValue(block.name, resourceId, block.origin == LibraryRecordOrigin.Bundled)
 }
 
 @Composable
@@ -36,7 +37,7 @@ fun localizedExerciseName(exercise: Exercise): String {
             "home-calf-stretch" -> R.string.builtin_home_calf_stretch_name
             else -> return exercise.name
         }
-    return localizedBuiltInValue(exercise.name, resourceId, !exercise.id.startsWith("custom-"))
+    return localizedBuiltInValue(exercise.name, resourceId, exercise.origin == LibraryRecordOrigin.Bundled)
 }
 
 @Composable
@@ -58,7 +59,11 @@ fun localizedExerciseTip(
             else -> return exercise.technique.getOrElse(index) { "" }
         }
     val value = exercise.technique.getOrElse(index) { return "" }
-    return localizedBuiltInValue(value, resourceId.getOrNull(index) ?: return value, true)
+    return localizedBuiltInValue(
+        value,
+        resourceId.getOrNull(index) ?: return value,
+        exercise.origin == LibraryRecordOrigin.Bundled,
+    )
 }
 
 @Composable
@@ -79,7 +84,11 @@ fun localizedExercisePhase(
             else -> return exercise.phases.getOrNull(index)?.title.orEmpty()
         }
     val value = exercise.phases.getOrNull(index)?.title ?: return ""
-    return localizedBuiltInValue(value, resourceIds.getOrNull(index) ?: return value, true)
+    return localizedBuiltInValue(
+        value,
+        resourceIds.getOrNull(index) ?: return value,
+        exercise.origin == LibraryRecordOrigin.Bundled,
+    )
 }
 
 @Composable

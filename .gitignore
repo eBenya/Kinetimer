@@ -10,11 +10,6 @@ gradle-app.setting
 **/release/
 release/
 
-# Запрещаем коммитить локальные настройки Gradle (память, прокси)
-/gradle.properties
-# НО разрешаем, если вы хотите делить общие настройки с командой. 
-# Если gradle.properties содержит конфиги проекта, удалите строчку выше.
-
 # Локальный кэш конфигурации Gradle
 .configuration-cache/
 
@@ -81,6 +76,6 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 
-# Логи и дампы памяти при вылетах студии
+# Логи и дампы памяти при вылетах
 *.log
 *.hprof

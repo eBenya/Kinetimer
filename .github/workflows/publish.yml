@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       releaseType:
-        description: Тип обновления версии (patch: 1.0.X, minor: 1.X.0, major: X.0.0)
+        description: "Тип обновления версии (patch: 1.0.X, minor: 1.X.0, major: X.0.0)"
         required: true
         type: choice
         default: patch
@@ -13,7 +13,7 @@ on:
           - minor
           - major
       customVersionName:
-        description: Необязательно — свой versionName
+        description: "Необязательно — свой versionName"
         required: false
         type: string
 

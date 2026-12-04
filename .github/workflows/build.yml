@@ -51,7 +51,16 @@ jobs:
           fi
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          gradle-home-cache-includes: |
+            caches/modules-2/files-2.1
+            caches/jars-9
+            caches/transforms-4
+          gradle-home-cache-excludes: |
+            caches/modules-2/files-2.1/com.android.tools*
+            wrapper/dists
 
       - name: Prepare release keystore
         shell: bash

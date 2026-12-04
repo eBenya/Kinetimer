@@ -13,92 +13,35 @@ on:
           - minor
           - major
       customVersionName:
-        description: "Необязательно — свой versionName"
+        description: "Необязательно — свой versionName (например, 2.0.0-beta1)"
         required: false
         type: string
 
 permissions:
-  actions: read
   contents: write
 
 jobs:
-  publish:
+  run-tests:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/tests.yml
+
+  calculate-version:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-
+    outputs:
+      versionName: ${{ steps.calc.outputs.versionName }}
+      versionCode: ${{ steps.calc.outputs.versionCode }}
+      notesBody: ${{ steps.calc.outputs.notesBody }}
     steps:
-      - name: Find a main commit with successful Build and Test runs
-        id: gate
-        uses: actions/github-script@v8
-        with:
-          script: |
-            const buildRuns = await github.paginate(
-              github.rest.actions.listWorkflowRuns,
-              {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                workflow_id: "build.yml",
-                branch: "main",
-                status: "completed",
-                per_page: 100,
-              }
-            );
+      - name: Check out source
+        uses: actions/checkout@v7
 
-            const testRuns = await github.paginate(
-              github.rest.actions.listWorkflowRuns,
-              {
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                workflow_id: "tests.yml",
-                branch: "main",
-                status: "completed",
-                per_page: 100,
-              }
-            );
-
-            const testedShas = new Set(
-              testRuns
-                .filter(run =>
-                  run.event === "workflow_dispatch" &&
-                  run.head_branch === "main" &&
-                  run.conclusion === "success"
-                )
-                .map(run => run.head_sha)
-            );
-
-            const matchingBuild = buildRuns
-              .filter(run =>
-                run.event === "workflow_dispatch" &&
-                run.head_branch === "main" &&
-                run.conclusion === "success" &&
-                testedShas.has(run.head_sha)
-              )
-              .sort((left, right) =>
-                Date.parse(right.created_at) - Date.parse(left.created_at)
-              )[0];
-
-            if (!matchingBuild) {
-              core.setFailed(
-                "No main commit has successful manual Build and Test runs for the same SHA."
-              );
-              return;
-            }
-
-            core.setOutput("sha", matchingBuild.head_sha);
-            core.notice(`Publishing source ${matchingBuild.head_sha}`);
-
-      - name: Check out eligible source
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.gate.outputs.sha }}
-
-      - name: Calculate release versions
-        id: release-notes
+      - name: Calculate release versions and notes
+        id: calc
         uses: actions/github-script@v8
         env:
           RELEASE_TYPE: ${{ inputs.releaseType }}
           CUSTOM_VERSION_NAME: ${{ inputs.customVersionName }}
-          SOURCE_SHA: ${{ steps.gate.outputs.sha }}
         with:
           script: |
             const fs = require("fs");
@@ -205,7 +148,6 @@ jobs:
                 repo: context.repo.repo,
                 ref: `tags/${requestedTag}`,
               });
-
               core.setFailed(`A git tag already exists for ${requestedTag}.`);
               return;
             } catch (error) {
@@ -220,106 +162,38 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               tag_name: requestedTag,
-              target_commitish: process.env.SOURCE_SHA,
+              target_commitish: context.sha,
             });
 
-            const notesPath = `${process.env.RUNNER_TEMP}/release-notes.md`;
-            fs.writeFileSync(
-              notesPath,
-              `${data.body}\n\n<!-- kinetimer-version-code: ${versionCode} -->\n`,
-              "utf8"
-            );
+            const fullNotes = `${data.body}\n\n<!-- kinetimer-version-code: ${versionCode} -->\n`;
+            core.setOutput("notesBody", fullNotes);
 
-            core.setOutput("path", notesPath);
+  build-apk:
+    needs: [run-tests, calculate-version]
+    uses: ./.github/workflows/build.yml
+    with:
+      versionName: ${{ needs.calculate-version.outputs.versionName }}
+      versionCode: ${{ needs.calculate-version.outputs.versionCode }}
+    secrets: inherit
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+  create-release:
+    needs: [build-apk, calculate-version]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download signed APK artifact
+        uses: actions/download-artifact@v7
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Install Android SDK packages
-        shell: bash
-        run: |
-          if [[ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]] ||
-             [[ ! -d "$ANDROID_HOME/platforms/android-35" ]]; then
-            sdkmanager_path="$(find "${ANDROID_HOME}/cmdline-tools" \
-              -type f -name sdkmanager -print -quit)"
-
-            if [[ -z "$sdkmanager_path" ]]; then
-              echo "::error::Android SDK command-line tools were not found."
-              exit 1
-            fi
-
-            mkdir -p "$ANDROID_HOME/licenses"
-            printf '%s\n' \
-              'd56f5187479451eabf01fb78af6dfcb014c225e2' \
-              '24333f8a63b6825ea9c5514f83c2829b004d1fee' \
-              > "$ANDROID_HOME/licenses/android-sdk-license"
-
-            "$sdkmanager_path" --install \
-              "platform-tools" \
-              "platforms;android-35" \
-              "build-tools;35.0.0"
-          fi
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Prepare release keystore
-        shell: bash
-        env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: |
-          : "${RELEASE_KEYSTORE_BASE64:?Set the RELEASE_KEYSTORE_BASE64 repository secret}"
-          : "${RELEASE_KEY_ALIAS:?Set the RELEASE_KEY_ALIAS repository secret}"
-          : "${RELEASE_KEYSTORE_PASSWORD:?Set the RELEASE_KEYSTORE_PASSWORD repository secret}"
-          : "${RELEASE_KEY_PASSWORD:?Set the RELEASE_KEY_PASSWORD repository secret}"
-
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" |
-            base64 -d -i > "$RUNNER_TEMP/release-key.jks"
-
-          chmod 600 "$RUNNER_TEMP/release-key.jks"
-          echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release-key.jks" >> "$GITHUB_ENV"
-
-      - name: Build versioned release APK
-        env:
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-          VERSION_NAME: ${{ steps.release-notes.outputs.versionName }}
-          VERSION_CODE: ${{ steps.release-notes.outputs.versionCode }}
-        run: |
-          bash ./gradlew :app:assembleRelease \
-            "-PreleaseVersionName=$VERSION_NAME" \
-            "-PreleaseVersionCode=$VERSION_CODE"
-
-      - name: Verify APK signature and version
-        shell: bash
-        env:
-          VERSION_NAME: ${{ steps.release-notes.outputs.versionName }}
-          VERSION_CODE: ${{ steps.release-notes.outputs.versionCode }}
-        run: |
-          apk="app/build/outputs/apk/release/app-release.apk"
-          test -s "$apk"
-
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
-
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" |
-            grep -F "versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"
+          name: release-apk
+          path: dist
 
       - name: Create GitHub Release and upload APK
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_NOTES_PATH: ${{ steps.release-notes.outputs.path }}
-          SOURCE_SHA: ${{ steps.gate.outputs.sha }}
-          VERSION_NAME: ${{ steps.release-notes.outputs.versionName }}
+          NOTES_BODY: ${{ needs.calculate-version.outputs.notesBody }}
+          VERSION_NAME: ${{ needs.calculate-version.outputs.versionName }}
         run: |
-          gh release create "v$VERSION_NAME" \
-            app/build/outputs/apk/release/app-release.apk \
+          printf '%s' "$NOTES_BODY" > "$RUNNER_TEMP/release-notes.md"
+          gh release create "v$VERSION_NAME" dist/app-release.apk \
             --title "KineTimer $VERSION_NAME" \
-            --notes-file "$RELEASE_NOTES_PATH" \
-            --target "$SOURCE_SHA"
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --target "$GITHUB_SHA"

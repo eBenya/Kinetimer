@@ -2,13 +2,23 @@ name: Build
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      versionName:
+        description: "Optional versionName override"
+        required: false
+        type: string
+      versionCode:
+        description: "Optional versionCode override"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   release-build:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_call' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -41,7 +51,7 @@ jobs:
           fi
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v5
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Prepare release keystore
         shell: bash
@@ -60,14 +70,40 @@ jobs:
           echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release-key.jks" >> "$GITHUB_ENV"
 
       - name: Build signed release APK
+        shell: bash
         env:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: bash ./gradlew :app:assembleRelease
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          VERSION_NAME: ${{ inputs.versionName }}
+          VERSION_CODE: ${{ inputs.versionCode }}
+        run: |
+          gradle_args=()
+          if [[ -n "$VERSION_NAME" ]]; then
+            gradle_args+=("-PreleaseVersionName=$VERSION_NAME")
+          fi
+          if [[ -n "$VERSION_CODE" ]]; then
+            gradle_args+=("-PreleaseVersionCode=$VERSION_CODE")
+          fi
+          bash ./gradlew :app:assembleRelease "${gradle_args[@]}"
 
-      - name: Verify release APK signature
+      - name: Verify APK signature and version
+        shell: bash
+        env:
+          VERSION_NAME: ${{ inputs.versionName }}
+          VERSION_CODE: ${{ inputs.versionCode }}
         run: |
           apk="app/build/outputs/apk/release/app-release.apk"
           test -s "$apk"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          if [[ -n "$VERSION_NAME" && -n "$VERSION_CODE" ]]; then
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" |
+              grep -F "versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"
+          fi
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 7

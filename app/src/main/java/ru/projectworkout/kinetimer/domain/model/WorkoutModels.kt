@@ -85,6 +85,11 @@ sealed interface AppDestination {
     data object Workout : AppDestination
 }
 
+enum class WorkoutRestKind {
+    Set,
+    Exercise,
+}
+
 sealed interface WorkoutUiState {
     data class Preparing(
         val exerciseState: Exercising,
@@ -96,6 +101,7 @@ sealed interface WorkoutUiState {
         val resumeSecondsLeft: Int? = null,
         val upcomingExercises: List<Exercise> = emptyList(),
         val selectedNextExerciseId: String? = null,
+        val nextExerciseSelectionChanged: Boolean = false,
     ) : WorkoutUiState
 
     data class Exercising(
@@ -114,8 +120,7 @@ sealed interface WorkoutUiState {
         val secondsLeft: Int,
         val nextExerciseIndex: Int,
         val nextSetNumber: Int,
-        val titleResId: Int,
-        val messageResId: Int,
+        val restKind: WorkoutRestKind,
         val upcomingExercises: List<Exercise> = emptyList(),
         val selectedNextExerciseId: String? = null,
         val requiresConfirmation: Boolean = false,

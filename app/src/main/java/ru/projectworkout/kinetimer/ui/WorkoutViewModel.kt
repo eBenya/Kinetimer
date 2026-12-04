@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.core.os.LocaleListCompat
 import java.util.UUID
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -20,12 +21,16 @@ import ru.projectworkout.kinetimer.data.AppSettingsRepository
 import ru.projectworkout.kinetimer.data.ExerciseInUseException
 import ru.projectworkout.kinetimer.data.GitHubUpdateRepository
 import ru.projectworkout.kinetimer.data.WorkoutLibraryDatabase
-import ru.projectworkout.kinetimer.domain.model.AppDestination
 import ru.projectworkout.kinetimer.domain.model.AppSettings
 import ru.projectworkout.kinetimer.domain.model.Exercise
+import ru.projectworkout.kinetimer.domain.model.MovementPhase
 import ru.projectworkout.kinetimer.domain.model.UpdateState
 import ru.projectworkout.kinetimer.domain.model.WorkoutBlock
 import ru.projectworkout.kinetimer.domain.model.WorkoutUiState
+import ru.projectworkout.kinetimer.domain.workout.WorkoutAction
+import ru.projectworkout.kinetimer.domain.workout.WorkoutSession
+import ru.projectworkout.kinetimer.domain.workout.WorkoutStateMachine
+import ru.projectworkout.kinetimer.domain.workout.WorkoutTiming
 
 class WorkoutViewModel(application: Application) : AndroidViewModel(application) {
     private val database = WorkoutLibraryDatabase(application)
@@ -33,48 +38,127 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
     private val updateRepository = GitHubUpdateRepository(application)
     val appVersion: String = updateRepository.currentVersion()
 
-    private val _settings = MutableStateFlow(settingsRepository.load())
-    val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+    private val _settingsState = MutableStateFlow(SettingsUiState(settingsRepository.load()))
+    val settingsState: StateFlow<SettingsUiState> = _settingsState.asStateFlow()
 
-    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
-    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+    private val _navigationState = MutableStateFlow(AppNavigationState())
+    val navigationState: StateFlow<AppNavigationState> = _navigationState.asStateFlow()
 
-    private val _destination = MutableStateFlow<AppDestination>(AppDestination.Home)
-    val destination: StateFlow<AppDestination> = _destination.asStateFlow()
+    private val _workoutSession = MutableStateFlow(WorkoutSession())
+    val workoutSession: StateFlow<WorkoutSession> = _workoutSession.asStateFlow()
 
-    private val _uiState = MutableStateFlow<WorkoutUiState?>(null)
-    val uiState: StateFlow<WorkoutUiState?> = _uiState.asStateFlow()
+    private val _libraryState = MutableStateFlow(LibraryUiState())
+    val libraryState: StateFlow<LibraryUiState> = _libraryState.asStateFlow()
 
-    private val _exercises = MutableStateFlow<List<Exercise>>(emptyList())
-    val exercises: StateFlow<List<Exercise>> = _exercises.asStateFlow()
+    private val _exerciseEditorState = MutableStateFlow(ExerciseEditorUiState())
+    val exerciseEditorState: StateFlow<ExerciseEditorUiState> = _exerciseEditorState.asStateFlow()
 
-    private val _blocks = MutableStateFlow<List<WorkoutBlock>>(emptyList())
-    val blocks: StateFlow<List<WorkoutBlock>> = _blocks.asStateFlow()
+    private val _blockEditorState = MutableStateFlow(BlockEditorUiState())
+    val blockEditorState: StateFlow<BlockEditorUiState> = _blockEditorState.asStateFlow()
 
-    private val _message = MutableStateFlow<Int?>(null)
-    val message: StateFlow<Int?> = _message.asStateFlow()
+    private val _appEffectQueue = MutableStateFlow(AppEffectQueue())
+    val appEffectQueue: StateFlow<AppEffectQueue> = _appEffectQueue.asStateFlow()
 
-    private var workoutExercises: MutableList<Exercise> = mutableListOf()
     private var timerJob: Job? = null
 
     init {
         refreshLibrary()
     }
 
-    fun openExerciseLibrary() {
-        clearMessage()
-        _destination.value = AppDestination.ExerciseLibrary
+    fun onAction(action: AppAction) {
+        when (action) {
+            AppAction.OpenExerciseLibrary -> {
+                clearMessage()
+                clearEditorDrafts()
+                updateNavigation(AppNavigationAction.OpenLibrary)
+            }
+
+            AppAction.OpenSettings -> {
+                clearMessage()
+                clearEditorDrafts()
+                updateNavigation(AppNavigationAction.OpenSettings)
+            }
+
+            AppAction.CreateExercise -> {
+                clearMessage()
+                initializeExerciseEditor(exerciseId = null)
+                updateNavigation(AppNavigationAction.OpenExerciseEditor(exerciseId = null))
+            }
+
+            is AppAction.EditExercise -> {
+                clearMessage()
+                initializeExerciseEditor(action.exerciseId)
+                updateNavigation(AppNavigationAction.OpenExerciseEditor(action.exerciseId))
+            }
+
+            AppAction.CreateBlock -> {
+                clearMessage()
+                initializeBlockEditor(blockId = null)
+                updateNavigation(AppNavigationAction.OpenBlockEditor(blockId = null))
+            }
+
+            is AppAction.EditBlock -> {
+                clearMessage()
+                initializeBlockEditor(action.blockId)
+                updateNavigation(AppNavigationAction.OpenBlockEditor(action.blockId))
+            }
+
+            AppAction.GoHome -> {
+                clearMessage()
+                clearEditorDrafts()
+                updateNavigation(AppNavigationAction.GoHome)
+            }
+
+            AppAction.ClearMessage -> clearMessage()
+            AppAction.SaveExerciseDraft -> saveExerciseDraft()
+            is AppAction.ExerciseNameChanged ->
+                updateExerciseEditor(ExerciseEditorUiAction.NameChanged(action.value))
+            is AppAction.ExerciseTechniqueChanged ->
+                updateExerciseEditor(ExerciseEditorUiAction.TechniqueChanged(action.value))
+            is AppAction.ExerciseSetsChanged ->
+                updateExerciseEditor(ExerciseEditorUiAction.SetsChanged(action.value))
+            is AppAction.ExerciseRepetitionsChanged ->
+                updateExerciseEditor(ExerciseEditorUiAction.RepetitionsChanged(action.value))
+            is AppAction.ExercisePhaseTitleChanged ->
+                updateExerciseEditor(ExerciseEditorUiAction.PhaseTitleChanged(action.index, action.value))
+            is AppAction.ExercisePhaseSecondsChanged ->
+                updateExerciseEditor(ExerciseEditorUiAction.PhaseSecondsChanged(action.index, action.value))
+            is AppAction.ExercisePhaseRemoved ->
+                updateExerciseEditor(ExerciseEditorUiAction.PhaseRemoved(action.index))
+            AppAction.ExercisePhaseAdded ->
+                updateExerciseEditor(ExerciseEditorUiAction.PhaseAdded())
+            is AppAction.DeleteExercise -> deleteExercise(action.exerciseId)
+            AppAction.SaveBlockDraft -> saveBlockDraft()
+            is AppAction.BlockNameChanged ->
+                updateBlockEditor(BlockEditorUiAction.NameChanged(action.value))
+            is AppAction.BlockExerciseSelectionChanged ->
+                updateBlockEditor(
+                    BlockEditorUiAction.ExerciseSelectionChanged(action.exerciseId, action.selected),
+                )
+            is AppAction.DeleteBlock -> deleteBlock(action.blockId)
+            is AppAction.StartWorkout -> startWorkout(action.blockId)
+            AppAction.PauseWorkout -> pauseWorkout()
+            AppAction.ResumeWorkout -> resumeWorkout()
+            AppAction.CancelWorkoutResume -> cancelWorkoutResume()
+            is AppAction.SelectNextWorkoutExercise ->
+                dispatchWorkout(WorkoutAction.SelectNextExercise(action.exerciseId))
+            AppAction.SkipWorkoutRest -> skipWorkoutRest()
+            AppAction.FinishWorkout -> finishWorkout()
+            is AppAction.SettingsChanged -> updateSettings(action.settings)
+            AppAction.CheckForUpdates -> checkForUpdates()
+            AppAction.InstallUpdate -> installUpdate()
+            is AppAction.OpenRelease -> openRelease(action.url)
+        }
     }
 
-    fun openSettings() {
-        clearMessage()
-        _destination.value = AppDestination.Settings
-    }
-
-    fun updateSettings(settings: AppSettings) {
-        val languageChanged = _settings.value.language != settings.language
+    private fun updateSettings(settings: AppSettings) {
+        val languageChanged = _settingsState.value.settings.language != settings.language
         settingsRepository.save(settings)
-        _settings.value = settings
+        _settingsState.value =
+            SettingsUiReducer.reduce(
+                _settingsState.value,
+                SettingsUiAction.SettingsChanged(settings),
+            )
         if (languageChanged) {
             AppCompatDelegate.setApplicationLocales(
                 LocaleListCompat.forLanguageTags(settings.language.preferenceValue),
@@ -82,15 +166,16 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun checkForUpdates() {
-        if (_updateState.value is UpdateState.Checking || _updateState.value is UpdateState.Downloading) return
-        _updateState.value = UpdateState.Checking
+    private fun checkForUpdates() {
+        val updateState = _settingsState.value.updateState
+        if (updateState is UpdateState.Checking || updateState is UpdateState.Downloading) return
+        setUpdateState(UpdateState.Checking)
         viewModelScope.launch {
             try {
                 val release = withContext(Dispatchers.IO) { updateRepository.fetchLatestRelease() }
                 val currentVersion = updateRepository.currentVersion()
                 val versionComparison = compareVersions(release.tag, currentVersion)
-                _updateState.value =
+                setUpdateState(
                     UpdateState.Result(
                         currentVersion = currentVersion,
                         release = release,
@@ -98,117 +183,213 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
                             versionComparison?.let { it > 0 }
                                 ?: !release.tag.equals(currentVersion, ignoreCase = true),
                         versionComparable = versionComparison != null,
-                    )
+                    ),
+                )
             } catch (exception: java.io.IOException) {
-                _updateState.value = UpdateState.Error(R.string.error_check_updates)
+                setUpdateState(UpdateState.Error(R.string.error_check_updates))
             } catch (exception: org.json.JSONException) {
-                _updateState.value = UpdateState.Error(R.string.error_update_server_response)
+                setUpdateState(UpdateState.Error(R.string.error_update_server_response))
             } catch (exception: SecurityException) {
-                _updateState.value = UpdateState.Error(R.string.error_update_connection)
+                setUpdateState(UpdateState.Error(R.string.error_update_connection))
             }
         }
     }
 
-    fun installUpdate() {
+    private fun installUpdate() {
         val result =
-            when (val state = _updateState.value) {
+            when (val state = _settingsState.value.updateState) {
                 is UpdateState.Result -> state
                 is UpdateState.InstallPermissionRequired -> state.result
                 else -> return
             }
-        if (!result.updateAvailable || _updateState.value is UpdateState.Downloading) return
-        _updateState.value = UpdateState.Downloading
+        if (!result.updateAvailable || _settingsState.value.updateState is UpdateState.Downloading) return
+        setUpdateState(UpdateState.Downloading)
         viewModelScope.launch {
             try {
                 val apk = withContext(Dispatchers.IO) { updateRepository.downloadApk(result.release) }
-                if (updateRepository.openInstaller(apk)) {
-                    _updateState.value = result
-                } else {
-                    _updateState.value =
-                        UpdateState.InstallPermissionRequired(
-                            result = result,
-                            messageResId = R.string.error_update_install_permission,
-                        )
-                }
+                enqueueAppEffect(AppEffect.OpenInstaller(apk.absolutePath))
+                setUpdateState(result)
             } catch (exception: java.io.IOException) {
-                _updateState.value = UpdateState.Error(R.string.error_download_update)
+                setUpdateState(UpdateState.Error(R.string.error_download_update))
             } catch (exception: SecurityException) {
-                _updateState.value = UpdateState.Error(R.string.error_open_installer)
+                setUpdateState(UpdateState.Error(R.string.error_open_installer))
             } catch (exception: android.content.ActivityNotFoundException) {
-                _updateState.value = UpdateState.Error(R.string.error_no_installer)
+                setUpdateState(UpdateState.Error(R.string.error_no_installer))
             }
         }
     }
 
-    fun openRelease(url: String) {
+    private fun openRelease(url: String) {
+        enqueueAppEffect(AppEffect.OpenRelease(url))
+    }
+
+    fun handleAppEffect(effect: AppEffect) {
+        when (effect) {
+            is AppEffect.OpenRelease -> openReleasePlatform(effect.url)
+            is AppEffect.OpenInstaller -> openInstallerPlatform(effect.apkPath)
+            is AppEffect.PlayTone -> Unit
+        }
+    }
+
+    fun consumeAppEffect(id: Long) {
+        _appEffectQueue.value =
+            AppEffectQueueReducer.reduce(_appEffectQueue.value, AppEffectQueueAction.Consume(id))
+    }
+
+    private fun openReleasePlatform(url: String) {
         try {
             val intent =
                 android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
             getApplication<Application>().startActivity(intent)
         } catch (exception: android.content.ActivityNotFoundException) {
-            _updateState.value = UpdateState.Error(R.string.error_open_release)
+            setUpdateState(UpdateState.Error(R.string.error_open_release))
         }
     }
 
-    fun createExercise() {
-        clearMessage()
-        _destination.value = AppDestination.ExerciseEditor(exerciseId = null)
+    private fun openInstallerPlatform(apkPath: String) {
+        val apk = File(apkPath)
+        try {
+            if (!updateRepository.openInstaller(apk)) {
+                val result = (_settingsState.value.updateState as? UpdateState.Result)
+                if (result != null) {
+                    setUpdateState(
+                        UpdateState.InstallPermissionRequired(
+                            result = result,
+                            messageResId = R.string.error_update_install_permission,
+                        ),
+                    )
+                }
+            }
+        } catch (exception: SecurityException) {
+            setUpdateState(UpdateState.Error(R.string.error_open_installer))
+        } catch (exception: android.content.ActivityNotFoundException) {
+            setUpdateState(UpdateState.Error(R.string.error_no_installer))
+        }
     }
 
-    fun editExercise(exerciseId: String) {
-        clearMessage()
-        _destination.value = AppDestination.ExerciseEditor(exerciseId)
+    private fun setUpdateState(updateState: UpdateState) {
+        _settingsState.value =
+            SettingsUiReducer.reduce(
+                _settingsState.value,
+                SettingsUiAction.UpdateStateChanged(updateState),
+            )
     }
 
-    fun createBlock() {
-        clearMessage()
-        _destination.value = AppDestination.BlockEditor(blockId = null)
+    private fun initializeExerciseEditor(exerciseId: String?) {
+        val exercise = _libraryState.value.exercises.firstOrNull { it.id == exerciseId }
+        _exerciseEditorState.value =
+            ExerciseEditorUiReducer.reduce(
+                _exerciseEditorState.value,
+                ExerciseEditorUiAction.Initialized(
+                    exerciseId = exerciseId,
+                    exercise = exercise,
+                    defaultPhaseTitle = getApplication<Application>().getString(R.string.exercise_default_phase),
+                ),
+            )
     }
 
-    fun editBlock(blockId: String) {
-        clearMessage()
-        _destination.value = AppDestination.BlockEditor(blockId)
+    private fun initializeBlockEditor(blockId: String?) {
+        val block = _libraryState.value.blocks.firstOrNull { it.id == blockId }
+        _blockEditorState.value =
+            BlockEditorUiReducer.reduce(
+                _blockEditorState.value,
+                BlockEditorUiAction.Initialized(blockId = blockId, block = block),
+            )
     }
 
-    fun goHome() {
-        clearMessage()
-        _destination.value = AppDestination.Home
+    private fun updateExerciseEditor(action: ExerciseEditorUiAction) {
+        _exerciseEditorState.value = ExerciseEditorUiReducer.reduce(_exerciseEditorState.value, action)
     }
 
-    fun saveExercise(exercise: Exercise) {
-        val savedExercise =
-            exercise.copy(
-                id = exercise.id.ifBlank { "custom-${UUID.randomUUID()}" },
+    private fun updateBlockEditor(action: BlockEditorUiAction) {
+        _blockEditorState.value = BlockEditorUiReducer.reduce(_blockEditorState.value, action)
+    }
+
+    private fun updateNavigation(action: AppNavigationAction) {
+        _navigationState.value = AppNavigationReducer.reduce(_navigationState.value, action)
+    }
+
+    private fun clearEditorDrafts() {
+        _exerciseEditorState.value =
+            ExerciseEditorUiReducer.reduce(_exerciseEditorState.value, ExerciseEditorUiAction.Cleared)
+        _blockEditorState.value =
+            BlockEditorUiReducer.reduce(_blockEditorState.value, BlockEditorUiAction.Cleared)
+    }
+
+    private fun saveExerciseDraft() {
+        val draft = _exerciseEditorState.value
+        val setCount = draft.sets.toIntOrNull()
+        val repetitionCount = draft.repetitions.toIntOrNull()
+        val parsedPhases =
+            draft.phases.mapNotNull { phase ->
+                val duration = phase.seconds.toIntOrNull()
+                if (phase.title.isBlank() || duration == null || duration <= 0) {
+                    null
+                } else {
+                    MovementPhase(phase.title.trim(), duration)
+                }
+            }
+        val validationMessage =
+            when {
+                draft.name.isBlank() -> R.string.exercise_validation_name
+                setCount == null || setCount <= 0 -> R.string.exercise_validation_sets
+                repetitionCount == null || repetitionCount <= 0 -> R.string.exercise_validation_repetitions
+                draft.phases.isEmpty() -> R.string.exercise_validation_phases
+                parsedPhases.size != draft.phases.size -> R.string.exercise_validation_phases
+                else -> null
+            }
+        updateExerciseEditor(ExerciseEditorUiAction.ValidationChanged(validationMessage))
+        if (validationMessage != null) return
+
+        val exercise =
+            requireNotNull(draft.toExercise()).copy(
+                id = draft.exerciseId ?: "custom-${UUID.randomUUID()}",
             )
         performDatabaseOperation(
-            operation = { database.saveExercise(savedExercise) },
-            onSuccess = { _destination.value = AppDestination.ExerciseLibrary },
+            operation = { database.saveExercise(exercise) },
+            onSuccess = {
+                clearEditorDrafts()
+                updateNavigation(AppNavigationAction.OpenLibrary)
+            },
         )
     }
 
-    fun deleteExercise(exerciseId: String) {
+    private fun deleteExercise(exerciseId: String) {
         performDatabaseOperation(operation = { database.deleteExercise(exerciseId) })
     }
 
-    fun saveBlock(name: String, exerciseIds: List<String>, blockId: String?) {
+    private fun saveBlockDraft() {
+        val draft = _blockEditorState.value
+        val validationMessage =
+            when {
+                draft.name.isBlank() -> R.string.block_validation_name
+                draft.selectedExerciseIds.isEmpty() -> R.string.block_validation_exercises
+                else -> null
+            }
+        updateBlockEditor(BlockEditorUiAction.ValidationChanged(validationMessage))
+        if (validationMessage != null) return
+
         val block =
             WorkoutBlock(
-                id = blockId ?: UUID.randomUUID().toString(),
-                name = name,
-                exerciseIds = exerciseIds,
+                id = draft.blockId ?: UUID.randomUUID().toString(),
+                name = draft.name.trim(),
+                exerciseIds = draft.selectedExerciseIds,
             )
         performDatabaseOperation(
             operation = { database.saveBlock(block) },
-            onSuccess = { _destination.value = AppDestination.Home },
+            onSuccess = {
+                clearEditorDrafts()
+                updateNavigation(AppNavigationAction.GoHome)
+            },
         )
     }
 
-    fun deleteBlock(blockId: String) {
+    private fun deleteBlock(blockId: String) {
         performDatabaseOperation(operation = { database.deleteBlock(blockId) })
     }
 
-    fun startWorkout(blockId: String) {
+    private fun startWorkout(blockId: String) {
         clearMessage()
         viewModelScope.launch {
             try {
@@ -218,101 +399,77 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
                         selectedBlock to database.getExercises().associateBy(Exercise::id)
                     }
                 if (block == null) {
-                    _message.value = R.string.error_block_not_found
+                    showMessage(R.string.error_block_not_found)
                     return@launch
                 }
                 val sequence = block.exerciseIds.mapNotNull(allExercises::get)
                 if (sequence.isEmpty()) {
-                    _message.value = R.string.error_block_empty
+                    showMessage(R.string.error_block_empty)
                     return@launch
                 }
-                workoutExercises = sequence.toMutableList()
-                prepareExercise(exerciseIndex = 0, setNumber = 1)
-                _destination.value = AppDestination.Workout
+                dispatchWorkout(WorkoutAction.Start(sequence))
+                updateNavigation(
+                    AppNavigationAction.StartWorkout(
+                        workoutActive = _workoutSession.value.uiState != null,
+                    ),
+                )
+                startTimer()
             } catch (exception: IllegalArgumentException) {
-                _message.value = R.string.error_start_workout
+                showMessage(R.string.error_start_workout)
             } catch (exception: SQLiteException) {
-                _message.value = R.string.error_read_workout
+                showMessage(R.string.error_read_workout)
             }
         }
     }
 
-    fun skipRest() {
-        val state = _uiState.value as? WorkoutUiState.Resting ?: return
+    private fun skipWorkoutRest() {
         timerJob?.cancel()
-        if (state.requiresConfirmation) {
-            continueFromExerciseRest(state)
-        } else {
-            showExercise(state.nextExerciseIndex, state.nextSetNumber)
-        }
-    }
-
-    fun pauseWorkout() {
-        val state =
-            when (val current = _uiState.value) {
-                is WorkoutUiState.Exercising -> current
-                is WorkoutUiState.Preparing -> current.exerciseState
-                else -> return
-            }
-        timerJob?.cancel()
-        val upcoming = upcomingExercises(state.exerciseIndex + 1)
-        _uiState.value =
-            WorkoutUiState.Paused(
-                workoutState = state,
-                upcomingExercises = upcoming,
-                selectedNextExerciseId = upcoming.firstOrNull()?.id,
-            )
-    }
-
-    fun resumeWorkout() {
-        val state = _uiState.value as? WorkoutUiState.Paused ?: return
-        if (state.resumeSecondsLeft != null) return
-        applyNextExerciseSelection(
-            startIndex = state.workoutState.exerciseIndex + 1,
-            selectedExerciseId = state.selectedNextExerciseId,
-        )
-        val preparationSeconds = _settings.value.preparationSeconds
-        if (preparationSeconds == 0) {
-            _uiState.value = state.workoutState
-            startTimer()
-        } else {
-            _uiState.value = state.copy(resumeSecondsLeft = preparationSeconds)
+        val next = dispatchWorkout(WorkoutAction.SkipRest)
+        if (next.uiState is WorkoutUiState.Exercising ||
+            next.uiState is WorkoutUiState.Preparing ||
+            next.uiState is WorkoutUiState.Resting
+        ) {
             startTimer()
         }
     }
 
-    fun selectNextExercise(exerciseId: String) {
-        when (val state = _uiState.value) {
-            is WorkoutUiState.Paused -> {
-                if (state.resumeSecondsLeft != null || state.upcomingExercises.none { it.id == exerciseId }) return
-                _uiState.value = state.copy(selectedNextExerciseId = exerciseId)
-            }
+    private fun pauseWorkout() {
+        timerJob?.cancel()
+        dispatchWorkout(WorkoutAction.Pause)
+    }
 
-            is WorkoutUiState.Resting -> {
-                if (!state.requiresConfirmation || state.upcomingExercises.none { it.id == exerciseId }) return
-                _uiState.value = state.copy(selectedNextExerciseId = exerciseId)
-            }
-
-            else -> Unit
+    private fun resumeWorkout() {
+        val next = dispatchWorkout(WorkoutAction.Resume)
+        if (next.uiState is WorkoutUiState.Paused ||
+            next.uiState is WorkoutUiState.Exercising ||
+            next.uiState is WorkoutUiState.Preparing
+        ) {
+            startTimer()
         }
     }
 
-    fun cancelResume() {
-        val state = _uiState.value as? WorkoutUiState.Paused ?: return
-        if (state.resumeSecondsLeft == null) return
+    private fun cancelWorkoutResume() {
         timerJob?.cancel()
-        _uiState.value = state.copy(resumeSecondsLeft = null)
+        dispatchWorkout(WorkoutAction.CancelResume)
     }
 
-    fun finishWorkout() {
+    private fun finishWorkout() {
         timerJob?.cancel()
-        workoutExercises = mutableListOf()
-        _uiState.value = null
-        _destination.value = AppDestination.Home
+        dispatchWorkout(WorkoutAction.Finish)
+        updateNavigation(AppNavigationAction.FinishWorkout)
     }
 
-    fun clearMessage() {
-        _message.value = null
+    private fun clearMessage() {
+        _libraryState.value = LibraryUiReducer.reduce(_libraryState.value, LibraryUiAction.ClearMessage)
+    }
+
+    private fun showMessage(message: Int) {
+        _libraryState.value = LibraryUiReducer.reduce(_libraryState.value, LibraryUiAction.MessageShown(message))
+    }
+
+    private fun enqueueAppEffect(effect: AppEffect) {
+        _appEffectQueue.value =
+            AppEffectQueueReducer.reduce(_appEffectQueue.value, AppEffectQueueAction.Enqueue(effect))
     }
 
     override fun onCleared() {
@@ -328,10 +485,16 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
                     withContext(Dispatchers.IO) {
                         database.getExercises() to database.getBlocks()
                     }
-                _exercises.value = loadedExercises
-                _blocks.value = loadedBlocks
+                _libraryState.value =
+                    LibraryUiReducer.reduce(
+                        _libraryState.value,
+                        LibraryUiAction.Loaded(
+                            exercises = loadedExercises,
+                            blocks = loadedBlocks,
+                        ),
+                    )
             } catch (exception: SQLiteException) {
-                _message.value = R.string.error_load_library
+                showMessage(R.string.error_load_library)
             }
         }
     }
@@ -348,83 +511,25 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
                     withContext(Dispatchers.IO) {
                         database.getExercises() to database.getBlocks()
                     }
-                _exercises.value = loadedExercises
-                _blocks.value = loadedBlocks
+                _libraryState.value =
+                    LibraryUiReducer.reduce(
+                        _libraryState.value,
+                        LibraryUiAction.Loaded(
+                            exercises = loadedExercises,
+                            blocks = loadedBlocks,
+                        ),
+                    )
                 onSuccess()
             } catch (exception: ExerciseInUseException) {
-                _message.value = R.string.error_exercise_in_use
+                showMessage(R.string.error_exercise_in_use)
             } catch (exception: IllegalArgumentException) {
-                _message.value = R.string.error_check_input
+                showMessage(R.string.error_check_input)
             } catch (exception: IllegalStateException) {
-                _message.value = R.string.error_action_unavailable
+                showMessage(R.string.error_action_unavailable)
             } catch (exception: SQLiteException) {
-                _message.value = R.string.error_save_data
+                showMessage(R.string.error_save_data)
             }
         }
-    }
-
-    private fun showExercise(
-        exerciseIndex: Int,
-        setNumber: Int,
-    ) {
-        timerJob?.cancel()
-        val exercise = workoutExercises[exerciseIndex]
-        _uiState.value =
-            WorkoutUiState.Exercising(
-                exercise = exercise,
-                exerciseIndex = exerciseIndex,
-                exerciseCount = workoutExercises.size,
-                setNumber = setNumber,
-                repetitionNumber = 1,
-                phaseNumber = 0,
-                phase = exercise.phases.first(),
-                secondsLeft = exercise.phases.first().durationSeconds,
-            )
-        startTimer()
-    }
-
-    private fun prepareExercise(
-        exerciseIndex: Int,
-        setNumber: Int,
-    ) {
-        showExercise(exerciseIndex, setNumber)
-        val exerciseState = _uiState.value as WorkoutUiState.Exercising
-        val preparationSeconds = _settings.value.preparationSeconds
-        if (preparationSeconds == 0) return
-        timerJob?.cancel()
-        _uiState.value =
-            WorkoutUiState.Preparing(
-                exerciseState = exerciseState,
-                secondsLeft = preparationSeconds,
-            )
-        startTimer()
-    }
-
-    private fun startRest(
-        seconds: Int,
-        nextExerciseIndex: Int,
-        nextSetNumber: Int,
-        titleResId: Int,
-        messageResId: Int,
-        requiresConfirmation: Boolean = false,
-    ) {
-        if (seconds == 0 && !requiresConfirmation) {
-            showExercise(nextExerciseIndex, nextSetNumber)
-            return
-        }
-        val upcoming = if (requiresConfirmation) upcomingExercises(nextExerciseIndex) else emptyList()
-        _uiState.value =
-            WorkoutUiState.Resting(
-                secondsLeft = seconds.coerceAtLeast(0),
-                nextExerciseIndex = nextExerciseIndex,
-                nextSetNumber = nextSetNumber,
-                titleResId = titleResId,
-                messageResId = messageResId,
-                upcomingExercises = upcoming,
-                selectedNextExerciseId = upcoming.firstOrNull()?.id,
-                requiresConfirmation = requiresConfirmation,
-            )
-        if (seconds > 0) startTimer()
     }
 
     private fun startTimer() {
@@ -433,137 +538,46 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope.launch {
                 while (true) {
                     delay(1_000)
-                    when (val state = _uiState.value) {
-                        is WorkoutUiState.Exercising -> advanceExerciseTimer(state)
-                        is WorkoutUiState.Resting -> advanceRestTimer(state)
-                        is WorkoutUiState.Preparing -> advancePreparation(state)
-                        is WorkoutUiState.Paused -> advanceResumeCountdown(state)
-                        WorkoutUiState.Finished -> return@launch
-                        null -> return@launch
+                    when (val state = dispatchWorkout(WorkoutAction.Tick).uiState) {
+                        null, WorkoutUiState.Finished -> return@launch
+                        is WorkoutUiState.Paused ->
+                            if (state.resumeSecondsLeft == null) return@launch
+                        is WorkoutUiState.Resting ->
+                            if (state.requiresConfirmation && state.secondsLeft == 0) return@launch
+                        else -> Unit
                     }
                 }
             }
     }
 
-    private fun advanceExerciseTimer(state: WorkoutUiState.Exercising) {
-        if (state.secondsLeft > 1) {
-            _uiState.value = state.copy(secondsLeft = state.secondsLeft - 1)
-            return
-        }
-
-        val exercise = state.exercise
-        when {
-            state.phaseNumber < exercise.phases.lastIndex -> {
-                val nextPhaseNumber = state.phaseNumber + 1
-                val nextPhase = exercise.phases[nextPhaseNumber]
-                _uiState.value =
-                    state.copy(
-                        phaseNumber = nextPhaseNumber,
-                        phase = nextPhase,
-                        secondsLeft = nextPhase.durationSeconds,
-                        phaseTransitionCount = state.phaseTransitionCount + 1,
-                    )
-            }
-
-            state.repetitionNumber < exercise.repetitions -> {
-                val firstPhase = exercise.phases.first()
-                _uiState.value =
-                    state.copy(
-                        repetitionNumber = state.repetitionNumber + 1,
-                        phaseNumber = 0,
-                        phase = firstPhase,
-                        secondsLeft = firstPhase.durationSeconds,
-                        phaseTransitionCount = state.phaseTransitionCount + 1,
-                    )
-            }
-
-            state.setNumber < exercise.sets -> {
-                startRest(
-                    seconds = _settings.value.setRestSeconds,
-                    nextExerciseIndex = state.exerciseIndex,
-                    nextSetNumber = state.setNumber + 1,
-                    titleResId = R.string.workout_set_complete,
-                    messageResId = R.string.workout_set_rest_message,
-                )
-            }
-
-            state.exerciseIndex < workoutExercises.lastIndex -> {
-                startRest(
-                    seconds = _settings.value.exerciseRestSeconds,
-                    nextExerciseIndex = state.exerciseIndex + 1,
-                    nextSetNumber = 1,
-                    titleResId = R.string.workout_exercise_complete,
-                    messageResId = R.string.workout_exercise_rest_message,
-                    requiresConfirmation = true,
-                )
-            }
-
-            else -> {
-                timerJob?.cancel()
-                _uiState.value = WorkoutUiState.Finished
+    private fun dispatchWorkout(action: WorkoutAction): WorkoutSession {
+        val previous = _workoutSession.value.uiState
+        val next =
+            WorkoutStateMachine.reduce(
+                session = _workoutSession.value,
+                action = action,
+                timing =
+                    WorkoutTiming(
+                        preparationSeconds = _settingsState.value.settings.preparationSeconds,
+                        setRestSeconds = _settingsState.value.settings.setRestSeconds,
+                        exerciseRestSeconds = _settingsState.value.settings.exerciseRestSeconds,
+                    ),
+            )
+        _workoutSession.value = next
+        if (_settingsState.value.settings.soundEnabled) {
+            val nextState = next.uiState
+            if (nextState is WorkoutUiState.Exercising) {
+                val phaseChanged =
+                    previous is WorkoutUiState.Exercising &&
+                        nextState.phaseTransitionCount > previous.phaseTransitionCount
+                if (phaseChanged) {
+                    enqueueAppEffect(AppEffect.PlayTone(ToneKind.Phase))
+                } else if (nextState.secondsLeft in 1..3) {
+                    enqueueAppEffect(AppEffect.PlayTone(ToneKind.Countdown))
+                }
             }
         }
-    }
-
-    private fun advanceRestTimer(state: WorkoutUiState.Resting) {
-        if (state.requiresConfirmation && state.secondsLeft <= 1) {
-            timerJob?.cancel()
-            _uiState.value = state.copy(secondsLeft = 0)
-            return
-        }
-        if (state.secondsLeft > 1) {
-            _uiState.value = state.copy(secondsLeft = state.secondsLeft - 1)
-        } else {
-            showExercise(state.nextExerciseIndex, state.nextSetNumber)
-        }
-    }
-
-    private fun advancePreparation(state: WorkoutUiState.Preparing) {
-        if (state.secondsLeft > 1) {
-            _uiState.value = state.copy(secondsLeft = state.secondsLeft - 1)
-        } else {
-            _uiState.value = state.exerciseState
-        }
-    }
-
-    private fun advanceResumeCountdown(state: WorkoutUiState.Paused) {
-        val secondsLeft = state.resumeSecondsLeft ?: return
-        if (secondsLeft > 1) {
-            _uiState.value = state.copy(resumeSecondsLeft = secondsLeft - 1)
-        } else {
-            _uiState.value = state.workoutState
-        }
-    }
-
-    private fun continueFromExerciseRest(state: WorkoutUiState.Resting) {
-        applyNextExerciseSelection(
-            startIndex = state.nextExerciseIndex,
-            selectedExerciseId = state.selectedNextExerciseId,
-        )
-        showExercise(state.nextExerciseIndex, state.nextSetNumber)
-        val exerciseState = _uiState.value as WorkoutUiState.Exercising
-        val preparationSeconds = _settings.value.preparationSeconds
-        if (preparationSeconds == 0) {
-            _uiState.value = exerciseState
-        } else {
-            _uiState.value = WorkoutUiState.Preparing(exerciseState, preparationSeconds)
-            startTimer()
-        }
-    }
-
-    private fun upcomingExercises(startIndex: Int): List<Exercise> =
-        workoutExercises.drop(startIndex)
-
-    private fun applyNextExerciseSelection(
-        startIndex: Int,
-        selectedExerciseId: String?,
-    ) {
-        if (selectedExerciseId == null) return
-        val selectedIndex =
-            workoutExercises.indexOfFirst { it.id == selectedExerciseId }
-        if (selectedIndex < startIndex) return
-        val selectedExercise = workoutExercises.removeAt(selectedIndex)
-        workoutExercises.add(startIndex, selectedExercise)
+        return next
     }
 
     private fun compareVersions(

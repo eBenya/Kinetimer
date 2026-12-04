@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ru.projectworkout.kinetimer.R
+import ru.projectworkout.kinetimer.domain.model.WorkoutRestKind
 import ru.projectworkout.kinetimer.domain.model.WorkoutUiState
 
 @Composable
@@ -32,13 +33,24 @@ fun RestScreen(
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            stringResource(state.titleResId),
+            stringResource(
+                when (state.restKind) {
+                    WorkoutRestKind.Set -> R.string.workout_set_complete
+                    WorkoutRestKind.Exercise -> R.string.workout_exercise_complete
+                },
+            ),
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            text = stringResource(state.messageResId),
+            text =
+                stringResource(
+                    when (state.restKind) {
+                        WorkoutRestKind.Set -> R.string.workout_set_rest_message
+                        WorkoutRestKind.Exercise -> R.string.workout_exercise_rest_message
+                    },
+                ),
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
         )

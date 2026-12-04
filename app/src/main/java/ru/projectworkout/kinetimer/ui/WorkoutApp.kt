@@ -6,9 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,127 +26,17 @@ import ru.projectworkout.kinetimer.ui.screens.SettingsScreen
 
 @Composable
 fun WorkoutApp(workoutViewModel: WorkoutViewModel = viewModel()) {
-    val destination by workoutViewModel.destination.collectAsStateWithLifecycle()
-    val workoutState by workoutViewModel.uiState.collectAsStateWithLifecycle()
-    val exercises by workoutViewModel.exercises.collectAsStateWithLifecycle()
-    val blocks by workoutViewModel.blocks.collectAsStateWithLifecycle()
-    val message by workoutViewModel.message.collectAsStateWithLifecycle()
-    val settings by workoutViewModel.settings.collectAsStateWithLifecycle()
-    val updateState by workoutViewModel.updateState.collectAsStateWithLifecycle()
+    val navigationState by workoutViewModel.navigationState.collectAsStateWithLifecycle()
+    val destination = navigationState.destination
+    val workoutSession by workoutViewModel.workoutSession.collectAsStateWithLifecycle()
+    val workoutState = workoutSession.uiState
+    val libraryState by workoutViewModel.libraryState.collectAsStateWithLifecycle()
+    val settingsState by workoutViewModel.settingsState.collectAsStateWithLifecycle()
+    val exerciseEditorState by workoutViewModel.exerciseEditorState.collectAsStateWithLifecycle()
+    val blockEditorState by workoutViewModel.blockEditorState.collectAsStateWithLifecycle()
+    val appEffectQueue by workoutViewModel.appEffectQueue.collectAsStateWithLifecycle()
+    val settings = settingsState.settings
     val view = LocalView.current
-
-    DisposableEffect(view, destination, settings.keepScreenOnDuringWorkout) {
-        view.keepScreenOn = destination == AppDestination.Workout && settings.keepScreenOnDuringWorkout
-        onDispose { view.keepScreenOn = false }
-    }
-
-    when (val screen = destination) {
-        AppDestination.Home ->
-            HomeScreen(
-                blocks = blocks,
-                message = message,
-                onStartBlock = workoutViewModel::startWorkout,
-                onCreateBlock = workoutViewModel::createBlock,
-                onEditBlock = workoutViewModel::editBlock,
-                onDeleteBlock = workoutViewModel::deleteBlock,
-                onOpenLibrary = workoutViewModel::openExerciseLibrary,
-                onOpenSettings = workoutViewModel::openSettings,
-                onClearMessage = workoutViewModel::clearMessage,
-            )
-
-        AppDestination.Settings ->
-            SettingsScreen(
-                appVersion = workoutViewModel.appVersion,
-                settings = settings,
-                updateState = updateState,
-                onSettingsChange = workoutViewModel::updateSettings,
-                onCheckForUpdates = workoutViewModel::checkForUpdates,
-                onInstallUpdate = workoutViewModel::installUpdate,
-                onOpenRelease = workoutViewModel::openRelease,
-                onBack = workoutViewModel::goHome,
-            )
-
-        AppDestination.ExerciseLibrary ->
-            ExerciseLibraryScreen(
-                exercises = exercises,
-                message = message,
-                onCreate = workoutViewModel::createExercise,
-                onEdit = workoutViewModel::editExercise,
-                onDelete = workoutViewModel::deleteExercise,
-                onBack = workoutViewModel::goHome,
-                onClearMessage = workoutViewModel::clearMessage,
-            )
-
-        is AppDestination.ExerciseEditor ->
-            ExerciseEditorScreen(
-                exercise = exercises.firstOrNull { it.id == screen.exerciseId },
-                message = message,
-                onSave = workoutViewModel::saveExercise,
-                onBack = workoutViewModel::openExerciseLibrary,
-                onClearMessage = workoutViewModel::clearMessage,
-            )
-
-        is AppDestination.BlockEditor ->
-            BlockEditorScreen(
-                block = blocks.firstOrNull { it.id == screen.blockId },
-                exercises = exercises,
-                message = message,
-                onSave = { name, exerciseIds ->
-                    workoutViewModel.saveBlock(name, exerciseIds, screen.blockId)
-                },
-                onBack = workoutViewModel::goHome,
-                onClearMessage = workoutViewModel::clearMessage,
-            )
-
-        AppDestination.Workout ->
-            when (val state = workoutState) {
-                is WorkoutUiState.Preparing ->
-                    PreparingScreen(state = state, onPause = workoutViewModel::pauseWorkout)
-
-                is WorkoutUiState.Exercising -> {
-                    if (settings.soundEnabled) PhaseTone(state = state)
-                    ExerciseScreen(
-                        state = state,
-                        onFinish = workoutViewModel::finishWorkout,
-                        onPause = workoutViewModel::pauseWorkout,
-                    )
-                }
-
-                is WorkoutUiState.Resting ->
-                    RestScreen(
-                        state = state,
-                        onSkip = workoutViewModel::skipRest,
-                        onSelectNextExercise = workoutViewModel::selectNextExercise,
-                    )
-
-                is WorkoutUiState.Paused ->
-                    PausedScreen(
-                        state = state,
-                        onResume = workoutViewModel::resumeWorkout,
-                        onCancelResume = workoutViewModel::cancelResume,
-                        onSelectNextExercise = workoutViewModel::selectNextExercise,
-                    )
-
-                WorkoutUiState.Finished ->
-                    FinishedScreen(onReturn = workoutViewModel::finishWorkout)
-
-                null -> HomeScreen(
-                    blocks = blocks,
-                    message = message,
-                    onStartBlock = workoutViewModel::startWorkout,
-                    onCreateBlock = workoutViewModel::createBlock,
-                    onEditBlock = workoutViewModel::editBlock,
-                    onDeleteBlock = workoutViewModel::deleteBlock,
-                    onOpenLibrary = workoutViewModel::openExerciseLibrary,
-                    onOpenSettings = workoutViewModel::openSettings,
-                    onClearMessage = workoutViewModel::clearMessage,
-                )
-                }
-    }
-}
-
-@Composable
-private fun PhaseTone(state: WorkoutUiState.Exercising) {
     val context = LocalContext.current
     val toneGenerator =
         remember(context) {
@@ -159,19 +47,129 @@ private fun PhaseTone(state: WorkoutUiState.Exercising) {
         onDispose { toneGenerator.release() }
     }
 
-    var lastTransitionCount by remember(state.exerciseIndex) {
-        mutableStateOf(state.phaseTransitionCount)
-    }
-    LaunchedEffect(state.exerciseIndex, state.phaseTransitionCount, state.secondsLeft) {
-        if (state.phaseTransitionCount > lastTransitionCount) {
-            lastTransitionCount = state.phaseTransitionCount
-            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, PHASE_BEEP_MILLIS)
-        } else if (state.secondsLeft in 1..PHASE_COUNTDOWN_TICKS) {
-            toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, COUNTDOWN_TICK_MILLIS)
+    LaunchedEffect(appEffectQueue.pending) {
+        appEffectQueue.pending.firstOrNull()?.let { queued ->
+            when (val effect = queued.effect) {
+                is AppEffect.OpenRelease,
+                is AppEffect.OpenInstaller,
+                -> workoutViewModel.handleAppEffect(effect)
+                is AppEffect.PlayTone ->
+                    when (effect.tone) {
+                        ToneKind.Phase ->
+                            toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, PHASE_BEEP_MILLIS)
+                        ToneKind.Countdown ->
+                            toneGenerator.startTone(ToneGenerator.TONE_PROP_ACK, COUNTDOWN_TICK_MILLIS)
+                    }
+            }
+            workoutViewModel.consumeAppEffect(queued.id)
         }
+    }
+
+    DisposableEffect(view, destination, settings.keepScreenOnDuringWorkout) {
+        view.keepScreenOn = destination == AppDestination.Workout && settings.keepScreenOnDuringWorkout
+        onDispose { view.keepScreenOn = false }
+    }
+
+    when (val screen = destination) {
+        AppDestination.Home ->
+            HomeScreen(
+                blocks = libraryState.blocks,
+                message = libraryState.message,
+                onStartBlock = { workoutViewModel.onAction(AppAction.StartWorkout(it)) },
+                onCreateBlock = { workoutViewModel.onAction(AppAction.CreateBlock) },
+                onEditBlock = { workoutViewModel.onAction(AppAction.EditBlock(it)) },
+                onDeleteBlock = { workoutViewModel.onAction(AppAction.DeleteBlock(it)) },
+                onOpenLibrary = { workoutViewModel.onAction(AppAction.OpenExerciseLibrary) },
+                onOpenSettings = { workoutViewModel.onAction(AppAction.OpenSettings) },
+                onClearMessage = { workoutViewModel.onAction(AppAction.ClearMessage) },
+            )
+
+        AppDestination.Settings ->
+            SettingsScreen(
+                appVersion = workoutViewModel.appVersion,
+                settings = settings,
+                updateState = settingsState.updateState,
+                onSettingsChange = { workoutViewModel.onAction(AppAction.SettingsChanged(it)) },
+                onCheckForUpdates = { workoutViewModel.onAction(AppAction.CheckForUpdates) },
+                onInstallUpdate = { workoutViewModel.onAction(AppAction.InstallUpdate) },
+                onOpenRelease = { workoutViewModel.onAction(AppAction.OpenRelease(it)) },
+                onBack = { workoutViewModel.onAction(AppAction.GoHome) },
+            )
+
+        AppDestination.ExerciseLibrary ->
+            ExerciseLibraryScreen(
+                exercises = libraryState.exercises,
+                message = libraryState.message,
+                onCreate = { workoutViewModel.onAction(AppAction.CreateExercise) },
+                onEdit = { workoutViewModel.onAction(AppAction.EditExercise(it)) },
+                onDelete = { workoutViewModel.onAction(AppAction.DeleteExercise(it)) },
+                onBack = { workoutViewModel.onAction(AppAction.GoHome) },
+                onClearMessage = { workoutViewModel.onAction(AppAction.ClearMessage) },
+            )
+
+        is AppDestination.ExerciseEditor ->
+            ExerciseEditorScreen(
+                state = exerciseEditorState,
+                message = libraryState.message,
+                onAction = workoutViewModel::onAction,
+            )
+
+        is AppDestination.BlockEditor ->
+            BlockEditorScreen(
+                state = blockEditorState,
+                exercises = libraryState.exercises,
+                message = libraryState.message,
+                onAction = workoutViewModel::onAction,
+            )
+
+        AppDestination.Workout ->
+            when (val state = workoutState) {
+                is WorkoutUiState.Preparing ->
+                    PreparingScreen(
+                        state = state,
+                        onPause = { workoutViewModel.onAction(AppAction.PauseWorkout) },
+                    )
+
+                is WorkoutUiState.Exercising -> {
+                    ExerciseScreen(
+                        state = state,
+                        onFinish = { workoutViewModel.onAction(AppAction.FinishWorkout) },
+                        onPause = { workoutViewModel.onAction(AppAction.PauseWorkout) },
+                    )
+                }
+
+                is WorkoutUiState.Resting ->
+                    RestScreen(
+                        state = state,
+                        onSkip = { workoutViewModel.onAction(AppAction.SkipWorkoutRest) },
+                        onSelectNextExercise = {
+                            workoutViewModel.onAction(
+                                AppAction.SelectNextWorkoutExercise(it),
+                            )
+                        },
+                    )
+
+                is WorkoutUiState.Paused ->
+                    PausedScreen(
+                        state = state,
+                        onResume = { workoutViewModel.onAction(AppAction.ResumeWorkout) },
+                        onCancelResume = { workoutViewModel.onAction(AppAction.CancelWorkoutResume) },
+                        onSelectNextExercise = {
+                            workoutViewModel.onAction(
+                                AppAction.SelectNextWorkoutExercise(it),
+                            )
+                        },
+                    )
+
+                WorkoutUiState.Finished ->
+                    FinishedScreen(
+                        onReturn = { workoutViewModel.onAction(AppAction.FinishWorkout) },
+                    )
+
+                null -> Unit
+            }
     }
 }
 
 private const val PHASE_BEEP_MILLIS = 120
 private const val COUNTDOWN_TICK_MILLIS = 55
-private const val PHASE_COUNTDOWN_TICKS = 3

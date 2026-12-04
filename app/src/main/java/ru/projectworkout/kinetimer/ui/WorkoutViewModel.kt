@@ -23,7 +23,6 @@ import ru.projectworkout.kinetimer.data.GitHubUpdateRepository
 import ru.projectworkout.kinetimer.data.WorkoutLibraryDatabase
 import ru.projectworkout.kinetimer.domain.model.AppSettings
 import ru.projectworkout.kinetimer.domain.model.Exercise
-import ru.projectworkout.kinetimer.domain.model.MovementPhase
 import ru.projectworkout.kinetimer.domain.model.UpdateState
 import ru.projectworkout.kinetimer.domain.model.WorkoutBlock
 import ru.projectworkout.kinetimer.domain.model.WorkoutUiState
@@ -319,33 +318,21 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
 
     private fun saveExerciseDraft() {
         val draft = _exerciseEditorState.value
-        val setCount = draft.sets.toIntOrNull()
-        val repetitionCount = draft.repetitions.toIntOrNull()
-        val parsedPhases =
-            draft.phases.mapNotNull { phase ->
-                val duration = phase.seconds.toIntOrNull()
-                if (phase.title.isBlank() || duration == null || duration <= 0) {
-                    null
-                } else {
-                    MovementPhase(phase.title.trim(), duration)
+        val result = draft.toExerciseResult()
+        val validationMessage = when (result) {
+            is ExerciseDraftResult.Valid -> null
+            is ExerciseDraftResult.Invalid ->
+                when (result.reason) {
+                    ExerciseDraftResult.Reason.Name -> R.string.exercise_validation_name
+                    ExerciseDraftResult.Reason.Sets -> R.string.exercise_validation_sets
+                    ExerciseDraftResult.Reason.Repetitions -> R.string.exercise_validation_repetitions
+                    ExerciseDraftResult.Reason.Phases -> R.string.exercise_validation_phases
                 }
-            }
-        val validationMessage =
-            when {
-                draft.name.isBlank() -> R.string.exercise_validation_name
-                setCount == null || setCount <= 0 -> R.string.exercise_validation_sets
-                repetitionCount == null || repetitionCount <= 0 -> R.string.exercise_validation_repetitions
-                draft.phases.isEmpty() -> R.string.exercise_validation_phases
-                parsedPhases.size != draft.phases.size -> R.string.exercise_validation_phases
-                else -> null
-            }
+        }
         updateExerciseEditor(ExerciseEditorUiAction.ValidationChanged(validationMessage))
-        if (validationMessage != null) return
+        if (result !is ExerciseDraftResult.Valid) return
 
-        val exercise =
-            requireNotNull(draft.toExercise()).copy(
-                id = draft.exerciseId ?: "custom-${UUID.randomUUID()}",
-            )
+        val exercise = result.exercise.copy(id = draft.exerciseId ?: "custom-${UUID.randomUUID()}")
         performDatabaseOperation(
             operation = { database.saveExercise(exercise) },
             onSuccess = {

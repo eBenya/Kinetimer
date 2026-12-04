@@ -260,6 +260,28 @@ class AppUiStateReducerTest {
     }
 
     @Test
+    fun exerciseEditorReportsEachInvalidField() {
+        val validDraft =
+            ExerciseEditorUiState(
+                name = "Push-up",
+                phases = listOf(ExercisePhaseDraft("Down", "3")),
+            )
+
+        assertEquals(
+            ExerciseDraftResult.Invalid(ExerciseDraftResult.Reason.Sets),
+            validDraft.copy(sets = "0").toExerciseResult(),
+        )
+        assertEquals(
+            ExerciseDraftResult.Invalid(ExerciseDraftResult.Reason.Repetitions),
+            validDraft.copy(repetitions = "0").toExerciseResult(),
+        )
+        assertEquals(
+            ExerciseDraftResult.Invalid(ExerciseDraftResult.Reason.Phases),
+            validDraft.copy(phases = listOf(ExercisePhaseDraft("", "3"))).toExerciseResult(),
+        )
+    }
+
+    @Test
     fun exerciseEditorRejectsInvalidDraft() {
         val state =
             ExerciseEditorUiState(
@@ -269,6 +291,10 @@ class AppUiStateReducerTest {
                 phases = listOf(ExercisePhaseDraft("", "0")),
             )
 
+        assertEquals(
+            ExerciseDraftResult.Invalid(ExerciseDraftResult.Reason.Name),
+            state.toExerciseResult(),
+        )
         assertNull(state.toExercise())
     }
 
@@ -348,7 +374,10 @@ class AppUiStateReducerTest {
                 phases = emptyList(),
             )
 
-        assertNull(state.toExercise())
+        assertEquals(
+            ExerciseDraftResult.Invalid(ExerciseDraftResult.Reason.Phases),
+            state.toExerciseResult(),
+        )
     }
 
     @Test

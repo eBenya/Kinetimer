@@ -322,7 +322,7 @@ object WorkoutStateMachine {
         val selected = exercises[selectedIndex]
         val remaining =
             exercises.filterIndexed { index, _ ->
-                index != interruptedExerciseIndex && index != selectedIndex
+                index > interruptedExerciseIndex && index != selectedIndex
             }
         return listOf(selected) + remaining
     }

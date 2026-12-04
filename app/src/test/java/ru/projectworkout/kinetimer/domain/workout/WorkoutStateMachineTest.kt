@@ -203,23 +203,66 @@ class WorkoutStateMachineTest {
     }
 
     @Test
-    fun selectingFirstUpcomingExerciseOnPauseActivatesItAndSkipsInterruptedExercise() {
-        val exercises = listOf(exercise("first"), exercise("second"), exercise("third"))
-        val timing = WorkoutTiming(preparationSeconds = 0, setRestSeconds = 60, exerciseRestSeconds = 90)
+    fun selectingNearestUpcomingExerciseAfterProgressSkipsPastExercisesAndPreservesOrder() {
+        val exercises =
+            listOf(
+                exercise("completed"),
+                exercise("interrupted"),
+                exercise("nearest"),
+                exercise("following"),
+            )
+        val timing = WorkoutTiming(preparationSeconds = 0, setRestSeconds = 60, exerciseRestSeconds = 0)
         val started =
             WorkoutStateMachine.reduce(
                 session = WorkoutSession(),
                 action = WorkoutAction.Start(exercises),
                 timing = timing,
             )
-        val paused = WorkoutStateMachine.reduce(started, WorkoutAction.Pause, timing)
+        val rest = WorkoutStateMachine.reduce(started, WorkoutAction.Tick, timing)
+        val interrupted = WorkoutStateMachine.reduce(rest, WorkoutAction.SkipRest, timing)
+        val paused = WorkoutStateMachine.reduce(interrupted, WorkoutAction.Pause, timing)
         val selected =
-            WorkoutStateMachine.reduce(paused, WorkoutAction.SelectNextExercise("second"), timing)
+            WorkoutStateMachine.reduce(paused, WorkoutAction.SelectNextExercise("nearest"), timing)
         val resumed = WorkoutStateMachine.reduce(selected, WorkoutAction.Resume, timing)
 
-        assertEquals(listOf("second", "third"), resumed.exercises.map(Exercise::id))
-        assertEquals("second", (resumed.uiState as WorkoutUiState.Exercising).exercise.id)
+        assertEquals(listOf("nearest", "following"), resumed.exercises.map(Exercise::id))
+        assertEquals("nearest", (resumed.uiState as WorkoutUiState.Exercising).exercise.id)
         assertEquals(0, (resumed.uiState as WorkoutUiState.Exercising).exerciseIndex)
+    }
+
+    @Test
+    fun selectingLaterExerciseAfterProgressKeepsOnlyUnstartedExercisesInOrder() {
+        val exercises =
+            listOf(
+                exercise("completed"),
+                exercise("interrupted"),
+                exercise("nearest"),
+                exercise("selected"),
+                exercise("following"),
+            )
+        val timing = WorkoutTiming(preparationSeconds = 0, setRestSeconds = 60, exerciseRestSeconds = 0)
+        val started =
+            WorkoutStateMachine.reduce(
+                session = WorkoutSession(),
+                action = WorkoutAction.Start(exercises),
+                timing = timing,
+            )
+        val rest = WorkoutStateMachine.reduce(started, WorkoutAction.Tick, timing)
+        val interrupted = WorkoutStateMachine.reduce(rest, WorkoutAction.SkipRest, timing)
+        val paused = WorkoutStateMachine.reduce(interrupted, WorkoutAction.Pause, timing)
+        val selected =
+            WorkoutStateMachine.reduce(
+                paused,
+                WorkoutAction.SelectNextExercise("selected"),
+                timing,
+            )
+
+        val resumed = WorkoutStateMachine.reduce(selected, WorkoutAction.Resume, timing)
+
+        assertEquals(listOf("selected", "nearest", "following"), resumed.exercises.map(Exercise::id))
+        val active = resumed.uiState as WorkoutUiState.Exercising
+        assertEquals("selected", active.exercise.id)
+        assertEquals(0, active.exerciseIndex)
     }
 
     @Test

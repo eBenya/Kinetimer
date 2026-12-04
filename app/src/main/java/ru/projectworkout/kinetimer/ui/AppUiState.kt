@@ -28,6 +28,19 @@ data class ExercisePhaseDraft(
     val seconds: String = "",
 )
 
+sealed interface ExerciseDraftResult {
+    data class Valid(val exercise: Exercise) : ExerciseDraftResult
+
+    data class Invalid(val reason: Reason) : ExerciseDraftResult
+
+    enum class Reason {
+        Name,
+        Sets,
+        Repetitions,
+        Phases,
+    }
+}
+
 data class ExerciseEditorUiState(
     val exerciseId: String? = null,
     val name: String = "",
@@ -37,9 +50,18 @@ data class ExerciseEditorUiState(
     val phases: List<ExercisePhaseDraft> = emptyList(),
     val validationMessage: Int? = null,
 ) {
-    fun toExercise(): Exercise? {
+    fun toExercise(): Exercise? =
+        (toExerciseResult() as? ExerciseDraftResult.Valid)?.exercise
+
+    fun toExerciseResult(): ExerciseDraftResult {
         val setCount = sets.toIntOrNull()
         val repetitionCount = repetitions.toIntOrNull()
+        if (name.isBlank()) return ExerciseDraftResult.Invalid(ExerciseDraftResult.Reason.Name)
+        if (setCount == null || setCount <= 0) return ExerciseDraftResult.Invalid(ExerciseDraftResult.Reason.Sets)
+        if (repetitionCount == null || repetitionCount <= 0) {
+            return ExerciseDraftResult.Invalid(ExerciseDraftResult.Reason.Repetitions)
+        }
+
         val parsedPhases =
             phases.mapNotNull { draft ->
                 val duration = draft.seconds.toIntOrNull()
@@ -49,24 +71,18 @@ data class ExerciseEditorUiState(
                     MovementPhase(draft.title.trim(), duration)
                 }
             }
-        if (
-            name.isBlank() ||
-            setCount == null ||
-            setCount <= 0 ||
-            repetitionCount == null ||
-            repetitionCount <= 0 ||
-            phases.isEmpty() ||
-            parsedPhases.size != phases.size
-        ) {
-            return null
+        if (phases.isEmpty() || parsedPhases.size != phases.size) {
+            return ExerciseDraftResult.Invalid(ExerciseDraftResult.Reason.Phases)
         }
-        return Exercise(
-            id = exerciseId.orEmpty(),
-            name = name.trim(),
-            technique = technique.lines().map(String::trim).filter(String::isNotEmpty),
-            sets = setCount,
-            repetitions = repetitionCount,
-            phases = parsedPhases,
+        return ExerciseDraftResult.Valid(
+            Exercise(
+                id = exerciseId.orEmpty(),
+                name = name.trim(),
+                technique = technique.lines().map(String::trim).filter(String::isNotEmpty),
+                sets = setCount,
+                repetitions = repetitionCount,
+                phases = parsedPhases,
+            ),
         )
     }
 }

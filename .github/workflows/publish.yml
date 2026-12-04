@@ -1,0 +1,229 @@
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      versionName:
+        description: Android version name, for example 1.2.0
+        required: true
+        type: string
+      versionCode:
+        description: Android version code; must be greater than the previous release
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find a main commit with successful Build and Test runs
+        id: gate
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const options = {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              branch: "main",
+              status: "success",
+              per_page: 100,
+            };
+            const [buildRuns, testRuns] = await Promise.all([
+              github.paginate(github.rest.actions.listWorkflowRuns, {
+                ...options,
+                workflow_id: "build.yml",
+              }),
+              github.paginate(github.rest.actions.listWorkflowRuns, {
+                ...options,
+                workflow_id: "tests.yml",
+              }),
+            ]);
+            const testedShas = new Set(
+              testRuns
+                .filter(run => run.event === "workflow_dispatch" &&
+                  run.head_branch === "main" && run.conclusion === "success")
+                .map(run => run.head_sha)
+            );
+            const matchingBuild = buildRuns
+              .filter(run => run.event === "workflow_dispatch" &&
+                run.head_branch === "main" && run.conclusion === "success" &&
+                testedShas.has(run.head_sha))
+              .sort((left, right) =>
+                Date.parse(right.created_at) - Date.parse(left.created_at))[0];
+
+            if (!matchingBuild) {
+              core.setFailed(
+                "No main commit has successful manual Build and Test runs for the same SHA."
+              );
+              return;
+            }
+
+            core.setOutput("sha", matchingBuild.head_sha);
+            core.notice(`Publishing source ${matchingBuild.head_sha}`);
+
+      - name: Check out eligible source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.gate.outputs.sha }}
+
+      - name: Validate version inputs
+        shell: bash
+        env:
+          VERSION_NAME: ${{ inputs.versionName }}
+          VERSION_CODE: ${{ inputs.versionCode }}
+        run: |
+          if [[ ! "$VERSION_NAME" =~ ^[0-9]+([.][0-9]+)*(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::versionName must be a dot-separated numeric version, optionally with a suffix."
+            exit 1
+          fi
+          if [[ ! "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]] ||
+            (( ${#VERSION_CODE} > 10 )) ||
+            (( VERSION_CODE > 2100000000 )); then
+            echo "::error::versionCode must be a positive integer no greater than 2100000000."
+            exit 1
+          fi
+
+      - name: Validate release tag and version code; generate release notes
+        id: release-notes
+        uses: actions/github-script@v7
+        env:
+          VERSION_NAME: ${{ inputs.versionName }}
+          VERSION_CODE: ${{ inputs.versionCode }}
+          SOURCE_SHA: ${{ steps.gate.outputs.sha }}
+        with:
+          script: |
+            const fs = require("fs");
+            const versionCode = Number(process.env.VERSION_CODE);
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 100,
+            });
+            const requestedTag = `v${process.env.VERSION_NAME}`;
+            if (releases.some(release => release.tag_name === requestedTag)) {
+              core.setFailed(`A GitHub Release already exists for ${requestedTag}.`);
+              return;
+            }
+            try {
+              await github.rest.git.getRef({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: `tags/${requestedTag}`,
+              });
+              core.setFailed(`A git tag already exists for ${requestedTag}.`);
+              return;
+            } catch (error) {
+              if (error.status !== 404) {
+                throw error;
+              }
+            }
+
+            const previousRelease = releases.find(release => !release.draft);
+            let previousCode;
+            const recordedCode = previousRelease?.body?.match(
+              /<!-- kinetimer-version-code: ([0-9]+) -->/
+            );
+
+            if (recordedCode) {
+              previousCode = Number(recordedCode[1]);
+            } else {
+              const gradleFile = fs.readFileSync("app/build.gradle.kts", "utf8");
+              const configuredCode = gradleFile.match(
+                /versionCode\s*=\s*(?:releaseVersionCode\s*\?:\s*)?(\d+)/
+              );
+              if (!configuredCode) {
+                core.setFailed("Could not determine the current Gradle versionCode.");
+                return;
+              }
+              previousCode = Number(configuredCode[1]);
+            }
+
+            if (versionCode <= previousCode) {
+              core.setFailed(
+                `versionCode ${versionCode} must be greater than the previous versionCode ${previousCode}.`
+              );
+              return;
+            }
+
+            const { data } = await github.rest.repos.generateReleaseNotes({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag_name: requestedTag,
+              target_commitish: process.env.SOURCE_SHA,
+            });
+            const notesPath = `${process.env.RUNNER_TEMP}/release-notes.md`;
+            fs.writeFileSync(
+              notesPath,
+              `${data.body}\n\n<!-- kinetimer-version-code: ${versionCode} -->\n`,
+              "utf8"
+            );
+            core.setOutput("path", notesPath);
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare release keystore
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          : "${RELEASE_KEYSTORE_BASE64:?Set the RELEASE_KEYSTORE_BASE64 repository secret}"
+          : "${RELEASE_KEY_ALIAS:?Set the RELEASE_KEY_ALIAS repository secret}"
+          : "${RELEASE_KEYSTORE_PASSWORD:?Set the RELEASE_KEYSTORE_PASSWORD repository secret}"
+          : "${RELEASE_KEY_PASSWORD:?Set the RELEASE_KEY_PASSWORD repository secret}"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release-key.jks"
+          chmod 600 "$RUNNER_TEMP/release-key.jks"
+          echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release-key.jks" >> "$GITHUB_ENV"
+
+      - name: Build versioned release APK
+        env:
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          VERSION_NAME: ${{ inputs.versionName }}
+          VERSION_CODE: ${{ inputs.versionCode }}
+        run: bash ./gradlew :app:assembleRelease "-PreleaseVersionName=$VERSION_NAME" "-PreleaseVersionCode=$VERSION_CODE"
+
+      - name: Verify APK signature and version
+        shell: bash
+        env:
+          VERSION_NAME: ${{ inputs.versionName }}
+          VERSION_CODE: ${{ inputs.versionCode }}
+        run: |
+          apk="app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" |
+            grep -F "versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"
+
+      - name: Create GitHub Release and upload APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES_PATH: ${{ steps.release-notes.outputs.path }}
+          SOURCE_SHA: ${{ steps.gate.outputs.sha }}
+          VERSION_NAME: ${{ inputs.versionName }}
+        run: |
+          gh release create "v$VERSION_NAME" app/build/outputs/apk/release/app-release.apk \
+            --title "KineTimer $VERSION_NAME" \
+            --notes-file "$RELEASE_NOTES_PATH" \
+            --target "$SOURCE_SHA"

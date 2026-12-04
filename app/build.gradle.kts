@@ -6,6 +6,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val releaseVersionName = providers.gradleProperty("releaseVersionName").orNull
+    ?.also { require(it.isNotBlank()) { "releaseVersionName must not be blank" } }
+val releaseVersionCode = providers.gradleProperty("releaseVersionCode").orNull
+    ?.let { value ->
+        value.toIntOrNull()?.takeIf { it > 0 }
+            ?: error("releaseVersionCode must be a positive integer")
+    }
+
 android {
     namespace = "ru.projectworkout.kinetimer"
     compileSdk = 35
@@ -15,8 +23,8 @@ android {
         applicationId = "ru.projectworkout.kneetempo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = releaseVersionCode ?: 1
+        versionName = releaseVersionName ?: "1.0"
     }
 
     signingConfigs {
@@ -26,11 +34,15 @@ android {
             if (propertiesFile.exists()) {
                 properties.load(propertiesFile.inputStream())
             }
-            val keyPath = properties.getProperty("keystore.path") ?: ""
-            storeFile = if (keyPath.isNotEmpty()) file(keyPath) else null
-            storePassword = properties.getProperty("keystore.password")
-            keyAlias = properties.getProperty("keystore.keyalias") ?: ""
-            keyPassword = properties.getProperty("key.password")
+            val keyPath = providers.environmentVariable("RELEASE_KEYSTORE_PATH").orNull
+                ?: properties.getProperty("keystore.path")
+            storeFile = keyPath?.takeIf { it.isNotBlank() }?.let(::file)
+            storePassword = providers.environmentVariable("RELEASE_KEYSTORE_PASSWORD").orNull
+                ?: properties.getProperty("keystore.password")
+            keyAlias = providers.environmentVariable("RELEASE_KEY_ALIAS").orNull
+                ?: properties.getProperty("keystore.keyalias").orEmpty()
+            keyPassword = providers.environmentVariable("RELEASE_KEY_PASSWORD").orNull
+                ?: properties.getProperty("key.password")
         }
     }
 

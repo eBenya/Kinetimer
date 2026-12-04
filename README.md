@@ -106,6 +106,31 @@ SQLite использует четыре таблицы: упражнения, �
 
 Обновляйте связанные версии Android Gradle Plugin и Gradle Wrapper совместно. JDK 17 задается в Gradle toolchain, а настройки проекта IntelliJ используют `JAVA_HOME`.
 
+## GitHub Actions: проверки и публикация
+
+Workflow `Tests` автоматически запускает `:app:testDebugUnitTest` для каждого pull request независимо от целевой ветки. Сначала влейте workflow в default branch, затем создайте в `Settings → Rules → Rulesets` правило для всех целевых веток, включите обязательные status checks и добавьте check `Tests / Unit tests`. Сам workflow создает check, но не может самостоятельно включить защиту веток в настройках репозитория.
+
+Для `main` доступны три workflow с ручным запуском через `Actions → Run workflow`:
+
+- `Build` собирает подписанный release APK и проверяет его подпись.
+- `Tests` запускает JVM unit-тесты.
+- `Publish` принимает `versionName` и `versionCode`, находит последний коммит `main` с успешными ручными запусками `Build` и `Tests` для одного SHA, затем собирает APK с указанной версией и создает GitHub Release с тегом `v<versionName>`, автоматически сформированными release notes и APK-файлом.
+
+Кнопка `Publish` остается видимой постоянно: GitHub Actions не поддерживает ее динамическое отключение. Если подходящих успешных запусков для одного SHA нет, workflow завершится до сборки и публикации. APK собирается заново с указанной версией, но только после прохождения этого gate. `versionCode` должен быть положительным числом, большим предыдущего опубликованного значения.
+
+Для подписи добавьте в `Settings → Secrets and variables → Actions` следующие repository secrets:
+
+| Secret | Значение |
+|---|---|
+| `RELEASE_KEYSTORE_BASE64` | Содержимое keystore в Base64 |
+| `RELEASE_KEY_ALIAS` | Alias ключа |
+| `RELEASE_KEYSTORE_PASSWORD` | Пароль keystore |
+| `RELEASE_KEY_PASSWORD` | Пароль ключа |
+
+В PowerShell Base64 можно получить командой `[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\to\release-key.jks"))`. Вставляйте результат только в GitHub Secret; не добавляйте keystore или его содержимое в репозиторий и не отправляйте секреты в чат. Локальная сборка по-прежнему может брать параметры подписи из `local.properties`.
+
+Для первого выпуска через Actions workflow сравнивает введенный `versionCode` с текущим `versionCode` из `app/build.gradle.kts`, если у последнего существующего релиза еще нет служебной отметки версии. После создания релиза workflow записывает эту отметку в release notes и использует ее для следующих сравнений.
+
 ## Открытие в IntelliJ IDEA
 
 1. JDK 17 установлен через winget; `JAVA_HOME` настроен на этот JDK для текущего пользователя. Если IntelliJ IDEA была открыта во время настройки переменной, перезапустите IDE.

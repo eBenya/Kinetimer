@@ -192,8 +192,10 @@ jobs:
           NOTES_BODY: ${{ needs.calculate-version.outputs.notesBody }}
           VERSION_NAME: ${{ needs.calculate-version.outputs.versionName }}
         run: |
+          apk_path="dist/app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk_path"
           printf '%s' "$NOTES_BODY" > "$RUNNER_TEMP/release-notes.md"
-          gh release create "v$VERSION_NAME" dist/app-release.apk \
+          gh release create "v$VERSION_NAME" "$apk_path" \
             --repo "$GITHUB_REPOSITORY" \
             --title "KineTimer $VERSION_NAME" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
@@ -232,8 +234,11 @@ jobs:
             exit 0
           fi
           
-          apk_named="dist/KineTimer-v${VERSION_NAME}.apk"
-          cp dist/app-release.apk "$apk_named"
+          apk_source="dist/app/build/outputs/apk/release/app-release.apk"
+          test -s "$apk_source"
+          
+          apk_named="$RUNNER_TEMP/KineTimer-v${VERSION_NAME}.apk"
+          cp "$apk_source" "$apk_named"
           
           curl -sS -f -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
             -F "chat_id=${TELEGRAM_CHAT_ID}" \

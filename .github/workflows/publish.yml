@@ -180,11 +180,17 @@ jobs:
     needs: [build-apk, calculate-version]
     runs-on: ubuntu-latest
     steps:
-      - name: Download signed release artifacts
+      - name: Download release APK
         uses: actions/download-artifact@v7
         with:
-          name: release-artifacts
-          path: dist
+          name: release-apk
+          path: dist/apk
+
+      - name: Download release AAB
+        uses: actions/download-artifact@v7
+        with:
+          name: release-aab
+          path: dist/aab
 
       - name: Create GitHub Release and upload APK
         env:
@@ -192,35 +198,52 @@ jobs:
           NOTES_BODY: ${{ needs.calculate-version.outputs.notesBody }}
           VERSION_NAME: ${{ needs.calculate-version.outputs.versionName }}
         run: |
-          apk_path="dist/app/build/outputs/apk/release/app-release.apk"
-          test -s "$apk_path"
-          printf '%s' "$NOTES_BODY" > "$RUNNER_TEMP/release-notes.md"
-          gh release create "v$VERSION_NAME" "$apk_path" \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "KineTimer $VERSION_NAME" \
-            --notes-file "$RUNNER_TEMP/release-notes.md" \
-            --target "$GITHUB_SHA"
+          apk_path="dist/apk/app/build/outputs/apk/release/app-release.apk"
+          aab_path="dist/aab/app/build/outputs/bundle/release/app-release.aab"
 
-#      - name: Publish to Google Play
-#        if: secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON != ''
-#        uses: r0adkll/upload-google-play@v1
-#        with:
-#          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-#          packageName: ru.projectworkout.kneetempo
-#          releaseFiles: dist/app-release.aab
-#          track: internal
-#          status: completed
-#
-#      - name: Publish to RuStore
-#        if: secrets.RUSTORE_KEY_ID != '' && secrets.RUSTORE_PRIVATE_KEY != ''
-#        uses: leonid-s/rustore-publish-action@v1
-#        with:
-#          key-id: ${{ secrets.RUSTORE_KEY_ID }}
-#          private-key: ${{ secrets.RUSTORE_PRIVATE_KEY }}
-#          package-name: ru.projectworkout.kneetempo
-#          file-path: dist/app-release.aab
-#          publish-type: MANUAL
-#
+          if [[ ! -s "$apk_path" ]]; then
+            echo "::error::APK not found or empty at '$apk_path'. Contents of dist/:"
+            find dist -maxdepth 6 -ls
+            exit 1
+          fi
+
+          if [[ ! -s "$aab_path" ]]; then
+            echo "::error::AAB not found or empty at '$aab_path'. Contents of dist/:"
+            find dist -maxdepth 6 -ls
+            exit 1
+          fi
+
+          ls -lh "$apk_path" "$aab_path"
+          printf '%s' "$NOTES_BODY" > "$RUNNER_TEMP/release-notes.md"
+
+          if gh release view "v$VERSION_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "v$VERSION_NAME" "$apk_path" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "v$VERSION_NAME" "$apk_path" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "KineTimer $VERSION_NAME" \
+              --notes-file "$RUNNER_TEMP/release-notes.md" \
+              --target "$GITHUB_SHA"
+          fi
+
+      #      - name: Publish to Google Play
+      #        uses: r0adkll/upload-google-play@v1
+      #        with:
+      #          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+      #          packageName: ru.projectworkout.kinetimer
+      #          releaseFiles: dist/aab/app/build/outputs/bundle/release/app-release.aab
+      #          track: internal
+      #          status: completed
+      #
+      #      - name: Publish to RuStore
+      #        uses: leonid-s/rustore-publish-action@v1
+      #        with:
+      #          key-id: ${{ secrets.RUSTORE_KEY_ID }}
+      #          private-key: ${{ secrets.RUSTORE_PRIVATE_KEY }}
+      #          package-name: ru.projectworkout.kinetimer
+      #          file-path: dist/aab/app/build/outputs/bundle/release/app-release.aab
+      #          publish-type: MANUAL
+
       - name: Send APK to Telegram
         shell: bash
         env:
@@ -234,7 +257,7 @@ jobs:
             exit 0
           fi
 
-          apk_source="dist/app/build/outputs/apk/release/app-release.apk"
+          apk_source="dist/apk/app/build/outputs/apk/release/app-release.apk"
           if [[ ! -s "$apk_source" ]]; then
             echo "APK not found; skipping notification."
             exit 0

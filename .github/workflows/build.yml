@@ -33,7 +33,7 @@ jobs:
       - name: Install Android SDK packages
         shell: bash
         run: |
-          if [[ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]] || [[ ! -d "$ANDROID_HOME/platforms/android-35" ]]; then
+          if [[ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]] \vert{}\vert{} [[ ! -d "$ANDROID_HOME/platforms/android-35" ]]; then
             sdkmanager_path="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager -print -quit)"
             if [[ -z "$sdkmanager_path" ]]; then
               echo "::error::Android SDK command-line tools (sdkmanager) were not found."
@@ -74,7 +74,7 @@ jobs:
           : "${RELEASE_KEY_ALIAS:?Set the RELEASE_KEY_ALIAS repository secret}"
           : "${RELEASE_KEYSTORE_PASSWORD:?Set the RELEASE_KEYSTORE_PASSWORD repository secret}"
           : "${RELEASE_KEY_PASSWORD:?Set the RELEASE_KEY_PASSWORD repository secret}"
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d -i > "$RUNNER_TEMP/release-key.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" \vert{} base64 -d -i > "$RUNNER_TEMP/release-key.jks"
           chmod 600 "$RUNNER_TEMP/release-key.jks"
           echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release-key.jks" >> "$GITHUB_ENV"
 
@@ -96,7 +96,7 @@ jobs:
           fi
           bash ./gradlew :app:assembleRelease :app:bundleRelease "${gradle_args[@]}"
 
-      - name: Verify APK and AAB signatures and versions
+      - name: Verify APK and AAB integrity, signatures, and versions
         shell: bash
         env:
           VERSION_NAME: ${{ inputs.versionName }}
@@ -115,8 +115,14 @@ jobs:
 
           apk="app/build/outputs/apk/release/app-release.apk"
           aab="app/build/outputs/bundle/release/app-release.aab"
+
           test -s "$apk"
           test -s "$aab"
+          ls -lh "$apk" "$aab"
+
+          # Проверяем целостность ZIP-структуры AAB и наличие базового манифеста
+          unzip -t "$aab" >/dev/null
+          unzip -l "$aab" | grep -q 'base/manifest/AndroidManifest.xml'
 
           apksigner_bin="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           aapt_bin="$ANDROID_HOME/build-tools/35.0.0/aapt"
@@ -136,7 +142,7 @@ jobs:
           trap 'rm -rf "$tmp_dir"' EXIT
 
           unzip -q -j "$aab" 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' -d "$tmp_dir" 2>/dev/null || true
-          cert_file="$(find "$tmp_dir" -maxdepth 1 -type f \( -name '*.RSA' -o -name '*.DSA' -o -name '*.EC' \) | head -n 1)"
+          cert_file="$(find "$tmp_dir" -maxdepth 1 -type f \(-name '*.RSA' -o -name '*.DSA' -o -name '*.EC'\) | head -n 1)"
           [[ -n "$cert_file" ]]
 
           aab_sha256="$(
@@ -168,18 +174,23 @@ jobs:
             fi
           fi
 
-          echo "Verified APK & AAB certificate SHA-256: $apk_sha256"
+          echo "Verified APK & AAB integrity and certificate SHA-256: $apk_sha256"
 
           if [[ -n "$VERSION_NAME" && -n "$VERSION_CODE" ]]; then
             "$aapt_bin" dump badging "$apk" |
               grep -F "versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"
           fi
 
-      - name: Upload release artifacts
+      - name: Upload release APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: release-artifacts
-          path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/release/app-release.aab
-          retention-days: 7
+          name: release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 1
+
+      - name: Upload release AAB artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-aab
+          path: app/build/outputs/bundle/release/app-release.aab
+          retention-days: 1

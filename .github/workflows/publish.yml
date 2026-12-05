@@ -219,19 +219,19 @@ jobs:
 #          file-path: dist/app-release.aab
 #          publish-type: MANUAL
 #
-#      - name: Send APK to Telegram
-#        if: env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
-#        shell: bash
-#        env:
-#          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-#          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-#          VERSION_NAME: ${{ needs.calculate-version.outputs.versionName }}
-#          VERSION_CODE: ${{ needs.calculate-version.outputs.versionCode }}
-#        run: |
-#          apk_named="dist/KineTimer-v${VERSION_NAME}.apk"
-#          cp dist/app-release.apk "$apk_named"
-#
-#          curl -sS -f -X POST "https://telegram.org{TELEGRAM_BOT_TOKEN}/sendDocument" \
-#            -F "chat_id=${TELEGRAM_CHAT_ID}" \
-#            -F "document=@${apk_named}" \
-#            -F "caption=🚀 Вышла новая версия KineTimer ${VERSION_NAME} (build ${VERSION_CODE})"
+      - name: Send APK to Telegram
+        if: secrets.TELEGRAM_BOT_TOKEN != '' && secrets.TELEGRAM_CHAT_ID != ''
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          VERSION_NAME: ${{ needs.calculate-version.outputs.versionName }}
+          VERSION_CODE: ${{ needs.calculate-version.outputs.versionCode }}
+        run: |
+          apk_named="dist/KineTimer-v${VERSION_NAME}.apk"
+          cp dist/app-release.apk "$apk_named"
+          
+          curl -sS -f -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+            -F "chat_id=${TELEGRAM_CHAT_ID}" \
+            -F "document=@${apk_named}" \
+            -F "caption=🚀 Вышла новая версия KineTimer ${VERSION_NAME} (build ${VERSION_CODE})"

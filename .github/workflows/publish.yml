@@ -192,57 +192,30 @@ jobs:
           name: release-aab
           path: dist/aab
 
-      - name: Create GitHub Release and upload APK
+      - name: Create GitHub Release and verify artifacts
         env:
           GH_TOKEN: ${{ github.token }}
           NOTES_BODY: ${{ needs.calculate-version.outputs.notesBody }}
           VERSION_NAME: ${{ needs.calculate-version.outputs.versionName }}
         run: |
-          apk_path="dist/apk/app/build/outputs/apk/release/app-release.apk"
-          aab_path="dist/aab/app/build/outputs/bundle/release/app-release.aab"
-
-          if [[ ! -s "$apk_path" ]]; then
-            echo "::error::APK not found or empty at '$apk_path'. Contents of dist/:"
-            find dist -maxdepth 6 -ls
-            exit 1
-          fi
-
-          if [[ ! -s "$aab_path" ]]; then
-            echo "::error::AAB not found or empty at '$aab_path'. Contents of dist/:"
-            find dist -maxdepth 6 -ls
-            exit 1
-          fi
-
+          apk_path="dist/apk/app-release.apk"
+          aab_path="dist/aab/app-release.aab"
+          
+          test -s "$apk_path"
+          test -s "$aab_path"
           ls -lh "$apk_path" "$aab_path"
+          
           printf '%s' "$NOTES_BODY" > "$RUNNER_TEMP/release-notes.md"
-
+          
           if gh release view "v$VERSION_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "v$VERSION_NAME" "$apk_path" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "v$VERSION_NAME" "$apk_path" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "v$VERSION_NAME" "$apk_path" \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "KineTimer $VERSION_NAME" \
-              --notes-file "$RUNNER_TEMP/release-notes.md" \
-              --target "$GITHUB_SHA"
+          gh release create "v$VERSION_NAME" "$apk_path" \
+           --repo "$GITHUB_REPOSITORY" \
+           --title "KineTimer $VERSION_NAME" \
+           --notes-file "$RUNNER_TEMP/release-notes.md" \
+           --target "$GITHUB_SHA"
           fi
-
-      #      - name: Publish to Google Play
-      #        uses: r0adkll/upload-google-play@v1
-      #        with:
-      #          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-      #          packageName: ru.projectworkout.kinetimer
-      #          releaseFiles: dist/aab/app/build/outputs/bundle/release/app-release.aab
-      #          track: internal
-      #          status: completed
-      #
-      #      - name: Publish to RuStore
-      #        uses: leonid-s/rustore-publish-action@v1
-      #        with:
-      #          key-id: ${{ secrets.RUSTORE_KEY_ID }}
-      #          private-key: ${{ secrets.RUSTORE_PRIVATE_KEY }}
-      #          package-name: ru.projectworkout.kinetimer
-      #          file-path: dist/aab/app/build/outputs/bundle/release/app-release.aab
-      #          publish-type: MANUAL
 
       - name: Send APK to Telegram
         shell: bash
@@ -253,23 +226,36 @@ jobs:
           VERSION_CODE: ${{ needs.calculate-version.outputs.versionCode }}
         run: |
           if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]]; then
-            echo "Telegram secrets are not configured; skipping notification."
+            echo "Telegram secrets are not set; skipping notification."
             exit 0
           fi
-
-          apk_source="dist/apk/app/build/outputs/apk/release/app-release.apk"
-          if [[ ! -s "$apk_source" ]]; then
-            echo "APK not found; skipping notification."
-            exit 0
-          fi
-
+          
+          apk_source="dist/apk/app-release.apk"
+          test -s "$apk_source"
+          
           apk_named="$RUNNER_TEMP/KineTimer-v${VERSION_NAME}.apk"
           cp "$apk_source" "$apk_named"
-
-          if ! curl --fail-with-body -sS \
+          
+          curl --fail-with-body -sS \
             -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
             -F "chat_id=${TELEGRAM_CHAT_ID}" \
             -F "document=@${apk_named}" \
-            -F "caption=🚀 Вышла новая версия KineTimer ${VERSION_NAME} (build ${VERSION_CODE})"; then
-            echo "Telegram notification failed, but release publication will continue."
-          fi
+            -F "caption=🚀 Вышла новая версия KineTimer ${VERSION_NAME} (build ${VERSION_CODE})"
+
+#      - name: Publish to Google Play
+#        uses: r0adkll/upload-google-play@v1
+#        with:
+#          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+#          packageName: ru.projectworkout.kinetimer
+#          releaseFiles: dist/aab/app/build/outputs/bundle/release/app-release.aab
+#          track: internal
+#          status: completed
+#
+#      - name: Publish to RuStore
+#        uses: leonid-s/rustore-publish-action@v1
+#        with:
+#          key-id: ${{ secrets.RUSTORE_KEY_ID }}
+#          private-key: ${{ secrets.RUSTORE_PRIVATE_KEY }}
+#          package-name: ru.projectworkout.kinetimer
+#          file-path: dist/aab/app/build/outputs/bundle/release/app-release.aab
+#          publish-type: MANUAL

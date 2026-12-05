@@ -33,7 +33,7 @@ jobs:
       - name: Install Android SDK packages
         shell: bash
         run: |
-          if [[ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]] \vert{}\vert{} [[ ! -d "$ANDROID_HOME/platforms/android-35" ]]; then
+          if [[ ! -d "$ANDROID_HOME/build-tools/35.0.0" ]] || [[ ! -d "$ANDROID_HOME/platforms/android-35" ]]; then
             sdkmanager_path="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager -print -quit)"
             if [[ -z "$sdkmanager_path" ]]; then
               echo "::error::Android SDK command-line tools (sdkmanager) were not found."
@@ -74,7 +74,7 @@ jobs:
           : "${RELEASE_KEY_ALIAS:?Set the RELEASE_KEY_ALIAS repository secret}"
           : "${RELEASE_KEYSTORE_PASSWORD:?Set the RELEASE_KEYSTORE_PASSWORD repository secret}"
           : "${RELEASE_KEY_PASSWORD:?Set the RELEASE_KEY_PASSWORD repository secret}"
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" \vert{} base64 -d -i > "$RUNNER_TEMP/release-key.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d -i > "$RUNNER_TEMP/release-key.jks"
           chmod 600 "$RUNNER_TEMP/release-key.jks"
           echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release-key.jks" >> "$GITHUB_ENV"
 
@@ -120,7 +120,6 @@ jobs:
           test -s "$aab"
           ls -lh "$apk" "$aab"
 
-          # Проверяем целостность ZIP-структуры AAB и наличие базового манифеста
           unzip -t "$aab" >/dev/null
           unzip -l "$aab" | grep -q 'base/manifest/AndroidManifest.xml'
 
@@ -135,14 +134,13 @@ jobs:
           apk_sha256="$(normalize_sha256 "$apk_sha256")"
           [[ ${#apk_sha256} -eq 64 ]]
 
-          # Проверяем наличие подписи в AAB без -strict (self-signed ключ для Android нормален)
           jarsigner -verify -certs "$aab" >/dev/null
 
           tmp_dir="$(mktemp -d)"
           trap 'rm -rf "$tmp_dir"' EXIT
 
           unzip -q -j "$aab" 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' -d "$tmp_dir" 2>/dev/null || true
-          cert_file="$(find "$tmp_dir" -maxdepth 1 -type f \(-name '*.RSA' -o -name '*.DSA' -o -name '*.EC'\) | head -n 1)"
+          cert_file="$(find "$tmp_dir" -maxdepth 1 -type f \( -name '*.RSA' -o -name '*.DSA' -o -name '*.EC' \) | head -n 1)"
           [[ -n "$cert_file" ]]
 
           aab_sha256="$(

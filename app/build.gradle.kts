@@ -20,7 +20,7 @@ android {
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "ru.projectworkout.kneetempo"
+        applicationId = "ru.projectworkout.kinetimer"
         minSdk = 26
         targetSdk = 35
         versionCode = releaseVersionCode ?: 1

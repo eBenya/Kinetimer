@@ -97,10 +97,13 @@ sealed interface AppDestination {
 
     data class ExerciseEditor(val exerciseId: String?) : AppDestination
 
+    data class BlockPreview(val blockId: String) : AppDestination
+
     data class BlockEditor(val blockId: String?) : AppDestination
 
     data object Workout : AppDestination
 }
+
 
 enum class WorkoutRestKind {
     Set,

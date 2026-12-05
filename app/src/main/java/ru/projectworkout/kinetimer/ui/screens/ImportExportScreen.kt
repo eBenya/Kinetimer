@@ -161,7 +161,7 @@ fun ImportExportScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TextButton(onClick = onBack) { Text(stringResource(R.string.import_export_back)) }
+        TextButton(onClick = onBack) { Text(stringResource(R.string.back)) }
         Text(
             stringResource(R.string.import_export_title),
             style = MaterialTheme.typography.headlineSmall,

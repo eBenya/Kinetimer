@@ -14,6 +14,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import ru.projectworkout.kinetimer.domain.model.AppDestination
 import ru.projectworkout.kinetimer.domain.model.WorkoutUiState
 import ru.projectworkout.kinetimer.ui.screens.BlockEditorScreen
+import ru.projectworkout.kinetimer.ui.screens.BlockPreviewScreen
 import ru.projectworkout.kinetimer.ui.screens.ExerciseEditorScreen
 import ru.projectworkout.kinetimer.ui.screens.ExerciseLibraryScreen
 import ru.projectworkout.kinetimer.ui.screens.FinishedScreen
@@ -77,7 +78,7 @@ fun WorkoutApp(workoutViewModel: WorkoutViewModel = viewModel()) {
             HomeScreen(
                 blocks = libraryState.blocks,
                 message = libraryState.message,
-                onStartBlock = { workoutViewModel.onAction(AppAction.StartWorkout(it)) },
+                onStartBlock = { workoutViewModel.onAction(AppAction.OpenBlockPreview(it)) },
                 onCreateBlock = { workoutViewModel.onAction(AppAction.CreateBlock) },
                 onEditBlock = { workoutViewModel.onAction(AppAction.EditBlock(it)) },
                 onDeleteBlock = { workoutViewModel.onAction(AppAction.DeleteBlock(it)) },
@@ -135,6 +136,16 @@ fun WorkoutApp(workoutViewModel: WorkoutViewModel = viewModel()) {
                 onDelete = { workoutViewModel.onAction(AppAction.DeleteExercise(it)) },
                 onBack = { workoutViewModel.onAction(AppAction.GoHome) },
                 onClearMessage = { workoutViewModel.onAction(AppAction.ClearMessage) },
+            )
+
+        is AppDestination.BlockPreview ->
+            BlockPreviewScreen(
+                block = libraryState.blocks.firstOrNull { it.id == screen.blockId },
+                exercises = libraryState.exercises,
+                message = libraryState.message,
+                onBack = { workoutViewModel.onAction(AppAction.GoHome) },
+                onStart = { workoutViewModel.onAction(AppAction.StartWorkout(it)) },
+                onEdit = { workoutViewModel.onAction(AppAction.EditBlock(it)) },
             )
 
         is AppDestination.ExerciseEditor ->

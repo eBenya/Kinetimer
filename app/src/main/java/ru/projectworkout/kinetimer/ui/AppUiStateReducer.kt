@@ -16,7 +16,9 @@ sealed interface AppNavigationAction {
     data object OpenImportExport : AppNavigationAction
     data object CloseImportExport : AppNavigationAction
     data class OpenExerciseEditor(val exerciseId: String?) : AppNavigationAction
+    data class OpenBlockPreview(val blockId: String) : AppNavigationAction
     data class OpenBlockEditor(val blockId: String?) : AppNavigationAction
+    data object CloseBlockEditor : AppNavigationAction
     data object GoHome : AppNavigationAction
     data class StartWorkout(val workoutActive: Boolean) : AppNavigationAction
     data object FinishWorkout : AppNavigationAction
@@ -46,9 +48,18 @@ object AppNavigationReducer {
                 AppNavigationState(
                     destination = AppDestination.ExerciseEditor(action.exerciseId),
                 )
-            is AppNavigationAction.OpenBlockEditor ->
+            is AppNavigationAction.OpenBlockPreview ->
                 AppNavigationState(
+                    destination = AppDestination.BlockPreview(action.blockId),
+                )
+            is AppNavigationAction.OpenBlockEditor ->
+                state.copy(
                     destination = AppDestination.BlockEditor(action.blockId),
+                    blockEditorReturnDestination = state.destination,
+                )
+            AppNavigationAction.CloseBlockEditor ->
+                AppNavigationState(
+                    destination = state.blockEditorReturnDestination,
                 )
             AppNavigationAction.GoHome ->
                 AppNavigationState(destination = AppDestination.Home)
@@ -65,6 +76,7 @@ object AppNavigationReducer {
                 AppNavigationState(destination = AppDestination.Home)
         }
 }
+
 
 sealed interface ImportExportUiAction {
     data class SelectionChanged(val type: LibraryRecordType, val id: String, val selected: Boolean) : ImportExportUiAction

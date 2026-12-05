@@ -9,7 +9,7 @@
     <string name="home_settings">Settings</string>
     <string name="home_import_export">Import / export</string>
     <string name="home_medical_note">Follow a program approved by your specialist. Stop if you feel pain.</string>
-    <string name="home_start">Start</string>
+    <string name="home_choose">Choose</string>
     <string name="common_edit">Edit</string>
     <string name="common_delete">Delete</string>
     <string name="common_ok">OK</string>
@@ -57,6 +57,7 @@
     <string name="block_validation_name">Enter a routine name.</string>
     <string name="block_validation_exercises">Select at least one exercise.</string>
     <string name="workout_exercise_progress">Exercise %1$d of %2$d</string>
+    <string name="workout_start">Run</string>
     <string name="workout_pause">Pause</string>
     <string name="workout_finish">Finish</string>
     <string name="workout_phase_countdown">seconds until the next phase</string>
@@ -134,7 +135,7 @@
     <string name="error_save_export">Could not save the library file.</string>
     <string name="error_share_export">Could not prepare the file for sharing.</string>
     <string name="import_export_title">Import and export</string>
-    <string name="import_export_back">← Back</string>
+    <string name="back">← Back</string>
     <string name="import_export_description">Select exercises and routines to share. Exercises used by selected routines are included automatically.</string>
     <string name="import_export_select_all">Select entire library</string>
     <string name="import_export_exercises">Exercises</string>

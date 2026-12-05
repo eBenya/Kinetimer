@@ -36,8 +36,8 @@ fun BlockEditorScreen(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        TextButton(onClick = { onAction(AppAction.GoHome) }) {
-            Text(stringResource(R.string.common_back_home))
+        TextButton(onClick = { onAction(AppAction.CloseBlockEditor) }) {
+            Text(stringResource(R.string.back))
         }
         Text(
             stringResource(if (state.blockId == null) R.string.block_create_title else R.string.block_edit_title),

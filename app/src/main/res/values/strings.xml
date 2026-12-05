@@ -9,7 +9,7 @@
     <string name="home_settings">Настройки</string>
     <string name="home_import_export">Импорт / экспорт</string>
     <string name="home_medical_note">Выполняйте упражнения по программе, согласованной со специалистом. При боли остановитесь.</string>
-    <string name="home_start">Начать</string>
+    <string name="home_choose">Выбрать</string>
     <string name="common_edit">Изменить</string>
     <string name="common_delete">Удалить</string>
     <string name="common_ok">Понятно</string>
@@ -61,6 +61,7 @@
     <string name="block_validation_name">Введите название блока.</string>
     <string name="block_validation_exercises">Выберите хотя бы одно упражнение.</string>
     <string name="workout_exercise_progress">Упражнение %1$d из %2$d</string>
+    <string name="workout_start">Начать</string>
     <string name="workout_pause">Пауза</string>
     <string name="workout_finish">Завершить</string>
     <string name="workout_phase_countdown">секунд до смены фазы</string>
@@ -138,7 +139,7 @@
     <string name="error_save_export">Не удалось сохранить файл библиотеки.</string>
     <string name="error_share_export">Не удалось подготовить файл для отправки.</string>
     <string name="import_export_title">Импорт и экспорт</string>
-    <string name="import_export_back">← Назад</string>
+    <string name="back">← Назад</string>
     <string name="import_export_description">Выберите упражнения и блоки для обмена. При экспорте блока его упражнения включаются автоматически.</string>
     <string name="import_export_select_all">Выбрать всю библиотеку</string>
     <string name="import_export_exercises">Упражнения</string>

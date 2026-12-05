@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import ru.projectworkout.kinetimer.R
 import ru.projectworkout.kinetimer.domain.model.LibraryRecordOrigin
@@ -47,7 +48,7 @@ fun HomeScreen(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 stringResource(R.string.app_name),
@@ -55,7 +56,7 @@ fun HomeScreen(
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
             )
-            TextButton(onClick = onOpenImportExport) {
+            OutlinedButton(onClick = onOpenImportExport) {
                 Text(stringResource(R.string.home_import_export))
             }
         }
@@ -139,7 +140,7 @@ private fun BlockCard(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onStart, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.home_start))
+                    Text(stringResource(R.string.home_choose))
                 }
                 if (onEdit != null) {
                     OutlinedButton(onClick = onEdit) { Text(stringResource(R.string.common_edit)) }
@@ -149,5 +150,44 @@ private fun BlockCard(
                 }
             }
         }
+    }
+}
+
+
+@Preview(showBackground = true)
+@Composable
+private fun HomeScreenPreview() {
+    MaterialTheme {
+        HomeScreen(
+            blocks = listOf(
+                WorkoutBlock(
+                    id = "builtin_morning",
+                    name = "Утренняя разминка",
+                    exerciseIds = listOf("ex_1", "ex_2", "ex_3"),
+                    origin = LibraryRecordOrigin.Bundled,
+                ),
+                WorkoutBlock(
+                    id = "custom_legs",
+                    name = "Силовая на ноги",
+                    exerciseIds = listOf("ex_1", "ex_4", "ex_5", "ex_6"),
+                    origin = LibraryRecordOrigin.CreatedByUser,
+                ),
+                WorkoutBlock(
+                    id = "imported_core",
+                    name = "Пресс и кор (от тренера)",
+                    exerciseIds = listOf("ex_2", "ex_7"),
+                    origin = LibraryRecordOrigin.Imported,
+                ),
+            ),
+            message = null,
+            onStartBlock = {},
+            onCreateBlock = {},
+            onEditBlock = {},
+            onDeleteBlock = {},
+            onOpenLibrary = {},
+            onOpenSettings = {},
+            onOpenImportExport = {},
+            onClearMessage = {},
+        )
     }
 }

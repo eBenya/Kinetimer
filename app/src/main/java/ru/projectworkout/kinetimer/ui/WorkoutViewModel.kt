@@ -97,6 +97,10 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
                 updateImportExport(ImportExportUiAction.Cancelled)
                 updateNavigation(AppNavigationAction.CloseImportExport)
             }
+            is AppAction.OpenBlockPreview -> {
+                clearMessage()
+                updateNavigation(AppNavigationAction.OpenBlockPreview(action.blockId))
+            }
 
             is AppAction.ImportExportSelectionChanged ->
                 updateImportExport(
@@ -143,6 +147,12 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
                 clearMessage()
                 initializeBlockEditor(action.blockId)
                 updateNavigation(AppNavigationAction.OpenBlockEditor(action.blockId))
+            }
+
+            AppAction.CloseBlockEditor -> {
+                clearMessage()
+                clearEditorDrafts()
+                updateNavigation(AppNavigationAction.CloseBlockEditor)
             }
 
             AppAction.GoHome -> {
@@ -506,7 +516,7 @@ class WorkoutViewModel(application: Application) : AndroidViewModel(application)
             operation = { database.saveBlock(block) },
             onSuccess = {
                 clearEditorDrafts()
-                updateNavigation(AppNavigationAction.GoHome)
+                updateNavigation(AppNavigationAction.CloseBlockEditor)
             },
         )
     }

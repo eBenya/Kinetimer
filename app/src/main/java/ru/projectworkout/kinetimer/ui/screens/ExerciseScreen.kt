@@ -1,5 +1,6 @@
 package ru.projectworkout.kinetimer.ui.screens
 
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import ru.projectworkout.kinetimer.R
+import ru.projectworkout.kinetimer.domain.model.Exercise
+import ru.projectworkout.kinetimer.domain.model.MovementPhase
 import ru.projectworkout.kinetimer.domain.model.WorkoutUiState
 
 @Composable
@@ -35,7 +38,9 @@ fun ExerciseScreen(
     val progress = (state.exerciseIndex + 1f) / state.exerciseCount
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(
@@ -44,9 +49,8 @@ fun ExerciseScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(R.string.workout_exercise_progress, state.exerciseIndex + 1, state.exerciseCount))
-            Row {
-                TextButton(onClick = onPause) { Text(stringResource(R.string.workout_pause)) }
-                TextButton(onClick = onFinish) { Text(stringResource(R.string.workout_finish)) }
+            TextButton(onClick = onFinish) {
+                Text(stringResource(R.string.workout_finish))
             }
         }
         LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
@@ -109,6 +113,57 @@ fun ExerciseScreen(
             textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(
+            onClick = onPause,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.workout_pause),
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+    }
+}
+
+
+@Preview(showBackground = true)
+@Composable
+private fun ExerciseScreenPreview() {
+    val samplePhases = listOf(
+        MovementPhase(title = "Опускание вниз", durationSeconds = 3),
+        MovementPhase(title = "Пауза внизу", durationSeconds = 1),
+        MovementPhase(title = "Подъём вверх", durationSeconds = 2),
+    )
+
+    MaterialTheme {
+        ExerciseScreen(
+            state = WorkoutUiState.Exercising(
+                exercise = Exercise(
+                    id = "preview_squats",
+                    name = "Приседания с собственным весом",
+                    technique = listOf(
+                        "Поставьте ноги на ширине плеч",
+                        "Держите спину прямой, взгляд вперёд",
+                        "Опускайтесь до параллели бёдер с полом",
+                    ),
+                    sets = 3,
+                    repetitions = 12,
+                    phases = samplePhases,
+                ),
+                exerciseIndex = 0,
+                exerciseCount = 5,
+                setNumber = 1,
+                repetitionNumber = 4,
+                phaseNumber = 0,
+                phase = samplePhases[0],
+                secondsLeft = 3,
+            ),
+            onFinish = {},
+            onPause = {},
         )
     }
 }

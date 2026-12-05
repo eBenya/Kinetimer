@@ -14,6 +14,7 @@ data class AppNavigationState(
     val destination: AppDestination = AppDestination.Home,
     val workoutActive: Boolean = false,
     val importExportReturnDestination: AppDestination = AppDestination.Home,
+    val blockEditorReturnDestination: AppDestination = AppDestination.Home,
 )
 
 data class LibraryUiState(

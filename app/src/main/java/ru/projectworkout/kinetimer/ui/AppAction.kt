@@ -100,4 +100,8 @@ sealed interface AppAction {
     data object InstallUpdate : AppAction
 
     data class OpenRelease(val url: String) : AppAction
+
+    data class OpenBlockPreview(val blockId: String) : AppAction
+
+    data object CloseBlockEditor : AppAction
 }

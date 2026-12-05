@@ -230,17 +230,23 @@ jobs:
           VERSION_CODE: ${{ needs.calculate-version.outputs.versionCode }}
         run: |
           if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]]; then
-            echo "TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set; skipping Telegram notification."
+            echo "Telegram secrets are not configured; skipping notification."
             exit 0
           fi
-          
+
           apk_source="dist/app/build/outputs/apk/release/app-release.apk"
-          test -s "$apk_source"
-          
+          if [[ ! -s "$apk_source" ]]; then
+            echo "APK not found; skipping notification."
+            exit 0
+          fi
+
           apk_named="$RUNNER_TEMP/KineTimer-v${VERSION_NAME}.apk"
           cp "$apk_source" "$apk_named"
-          
-          curl -sS -f -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
+
+          if ! curl --fail-with-body -sS \
+            -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument" \
             -F "chat_id=${TELEGRAM_CHAT_ID}" \
             -F "document=@${apk_named}" \
-            -F "caption=🚀 Вышла новая версия KineTimer ${VERSION_NAME} (build ${VERSION_CODE})"
+            -F "caption=🚀 Вышла новая версия KineTimer ${VERSION_NAME} (build ${VERSION_CODE})"; then
+            echo "Telegram notification failed, but release publication will continue."
+          fi

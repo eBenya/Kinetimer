@@ -220,7 +220,6 @@ jobs:
 #          publish-type: MANUAL
 #
       - name: Send APK to Telegram
-        if: secrets.TELEGRAM_BOT_TOKEN != '' && secrets.TELEGRAM_CHAT_ID != ''
         shell: bash
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -228,6 +227,11 @@ jobs:
           VERSION_NAME: ${{ needs.calculate-version.outputs.versionName }}
           VERSION_CODE: ${{ needs.calculate-version.outputs.versionCode }}
         run: |
+          if [[ -z "${TELEGRAM_BOT_TOKEN:-}" || -z "${TELEGRAM_CHAT_ID:-}" ]]; then
+            echo "TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set; skipping Telegram notification."
+            exit 0
+          fi
+          
           apk_named="dist/KineTimer-v${VERSION_NAME}.apk"
           cp dist/app-release.apk "$apk_named"
           

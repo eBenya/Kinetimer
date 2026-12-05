@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://projectworkout.ru/schemas/kinetimer-library-v1.json",
+  "title": "Kinetimer Library Exchange Document",
+  "type": "object",
+  "required": ["format", "version", "exercises", "blocks"],
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "kinetimer-library",
+      "description": "Идентификатор формата документа обмена."
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Версия формата (LibraryExchangeDocument.CURRENT_VERSION)."
+    },
+    "exercises": {
+      "type": "array",
+      "description": "Список упражнений, входящих в документ (включая зависимости выбранных блоков).",
+      "items": {
+        "$ref": "#/$defs/Exercise"
+      }
+    },
+    "blocks": {
+      "type": "array",
+      "description": "Список тренировочных блоков.",
+      "items": {
+        "$ref": "#/$defs/WorkoutBlock"
+      }
+    }
+  },
+  "$defs": {
+    "MovementPhase": {
+      "type": "object",
+      "required": ["title", "durationSeconds"],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Название фазы движения (не пустое и не из одних пробелов)."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "description": "Длительность фазы в секундах (строго больше 0)."
+        }
+      }
+    },
+    "Exercise": {
+      "type": "object",
+      "required": ["id", "name", "technique", "sets", "repetitions", "phases"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Уникальный идентификатор упражнения в рамках документа."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Название упражнения."
+        },
+        "technique": {
+          "type": "array",
+          "description": "Пункты техники выполнения упражнения.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sets": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "description": "Количество подходов (строго больше 0)."
+        },
+        "repetitions": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "description": "Количество повторений (строго больше 0)."
+        },
+        "phases": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Последовательность фаз движения (минимум 1 фаза).",
+          "items": {
+            "$ref": "#/$defs/MovementPhase"
+          }
+        }
+      }
+    },
+    "WorkoutBlock": {
+      "type": "object",
+      "required": ["id", "name", "exerciseIds"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Уникальный идентификатор блока в рамках документа."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": ".*\\S.*",
+          "description": "Название тренировочного блока."
+        },
+        "exerciseIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Упорядоченный список ID упражнений блока без дублей; каждый ID должен присутствовать в exercises[].id.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

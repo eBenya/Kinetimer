@@ -149,3 +149,16 @@ Workflow `Tests` автоматически запускает `:app:testDebugUn
 5. Соберите APK командой `.\gradlew.bat :app:assembleDebug`. Для запуска/отладки используйте Gradle задачу `:app:installDebug` при подключенном устройстве или настроенном эмуляторе.
 
 Минимальная версия Android — API 26. Библиотека и настройки хранятся локально. Проверка и загрузка обновлений требуют подключения к интернету; установка APK запускает системный установщик и может потребовать разрешения устанавливать приложения из KineTimer.
+
+
+## Contributing
+
+Contributions are welcome! Before submitting a Pull Request, please review our [Contributing Guidelines and Contributor License Agreement (CLA)](CONTRIBUTING.md).
+
+By submitting a contribution to this repository, you agree to license your contribution under the terms outlined in `CONTRIBUTING.md` (allowing distribution under GPLv3 as well as commercial licensing).
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPLv3)** — see the [LICENSE](LICENSE) file for details.
+
+For commercial licensing inquiries (such as using this software in proprietary applications without GPLv3 copyleft obligations), please contact the project maintainer.
